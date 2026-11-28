@@ -24,7 +24,7 @@ final class TemperatureMonitor: ObservableObject {
     @Published var backgroundMode: Bool = UserDefaults.standard.bool(forKey: "backgroundMode") {
         didSet {
             UserDefaults.standard.set(backgroundMode, forKey: "backgroundMode")
-            backgroundMode ? BackgroundKeeper.shared.start() : BackgroundKeeper.shared.stop()
+            applyBackgroundKeepers()
             reschedule()
         }
     }
@@ -64,10 +64,27 @@ final class TemperatureMonitor: ObservableObject {
                                                object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.thermalState = ProcessInfo.processInfo.thermalState }
         }
-        if backgroundMode { BackgroundKeeper.shared.start() }
+        LocationKeeper.shared.onChange = { [weak self] in self?.applyBackgroundKeepers() }
+        applyBackgroundKeepers()
         liveActivityActive = LiveActivityManager.shared.isActive
         tick()
         reschedule()
+    }
+
+    /// Hintergrund-Modus: bevorzugt Standortdienst (erlaubt Live-Aktivitäts-Updates),
+    /// stille Audiowiedergabe nur als Ersatz, solange kein Standort erlaubt ist.
+    private func applyBackgroundKeepers() {
+        guard backgroundMode else {
+            LocationKeeper.shared.stop()
+            BackgroundKeeper.shared.stop()
+            return
+        }
+        LocationKeeper.shared.start()
+        if LocationKeeper.shared.isAuthorized {
+            BackgroundKeeper.shared.stop()
+        } else {
+            BackgroundKeeper.shared.start()
+        }
     }
 
     // MARK: Lebenszyklus

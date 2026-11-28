@@ -7,6 +7,7 @@ struct ContentView: View {
     @EnvironmentObject private var monitor: TemperatureMonitor
     @EnvironmentObject private var alarm: AlarmManager
     @EnvironmentObject private var updater: UpdateChecker
+    @ObservedObject private var location = LocationKeeper.shared
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
     @State private var showAllSensors = false
@@ -264,6 +265,25 @@ struct ContentView: View {
                 } label: {
                     Label("Aktualisierung im Hintergrund", systemImage: "timer")
                 }
+                if location.isDenied {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    } label: {
+                        Label("Standort ist nicht erlaubt – die Dynamic Island aktualisiert sich dann nicht im Hintergrund. Hier antippen › Standort › „Immer“.",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                } else if location.status == .authorizedWhenInUse {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    } label: {
+                        Label("Tipp: Standort auf „Immer“ stellen – dann verschwindet die blaue Standortanzeige.",
+                              systemImage: "location.circle")
+                    }
+                } else if location.status == .authorizedAlways {
+                    Label("Dynamic Island wird im Hintergrund aktualisiert", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
             }
         } header: {
             Text("Neben der Uhr anzeigen")
@@ -271,7 +291,7 @@ struct ContentView: View {
             Text("""
             Die Live-Aktivität zeigt die Temperatur in der Dynamic Island direkt neben der Uhr und auf dem Sperrbildschirm. iOS beendet sie nach spätestens 8 Stunden – dann einfach die App kurz öffnen.
 
-            Hintergrund-Modus: Hält die App per stiller Audiowiedergabe aktiv, damit Live-Aktivität, Widget und Alarm auch bei geschlossener App im gewählten Intervall aktualisiert werden. Ohne ihn friert iOS die App ein, sobald du sie verlässt – dann bleibt die Anzeige auf dem Sperrbildschirm stehen. Kürzere Intervalle verbrauchen etwas mehr Akku (die Live-Aktivität ändert sich nur, wenn sich die Temperatur um mind. 0,1 °C ändert).
+            Hintergrund-Modus: Hält die App über den Standortdienst (gröbste Stufe, ca. 3 km) aktiv, damit Live-Aktivität, Widget und Alarm auch bei geschlossener App im gewählten Intervall aktualisiert werden. Der Standort wird nicht gespeichert oder verschickt. Der Standort ist nötig, weil iOS Live-Aktivitäts-Updates von reinen Audio-Hintergrund-Apps blockiert. Ohne Standortfreigabe hält stille Audiowiedergabe die App aktiv – Alarm und Widget funktionieren dann, die Dynamic Island aber nicht. Kürzere Intervalle verbrauchen etwas mehr Akku (die Live-Aktivität ändert sich nur, wenn sich die Temperatur um mind. 0,1 °C ändert).
 
             Widgets: Homescreen lange drücken › „+“ › AkkuTemp. Für die Zeile über der Uhr: Sperrbildschirm lange drücken › Anpassen › Sperrbildschirm › Feld über der Uhr antippen › AkkuTemp.
             """)
