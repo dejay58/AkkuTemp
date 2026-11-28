@@ -100,6 +100,14 @@ struct CycleInfo: Codable, Equatable {
     }
 }
 
+// MARK: - Auswahl-Optionen für Picker
+
+struct LabeledOption<V: Hashable>: Hashable, Identifiable {
+    let label: String
+    let value: V
+    var id: V { value }
+}
+
 // MARK: - Formatierung & Farben
 
 enum Fmt {

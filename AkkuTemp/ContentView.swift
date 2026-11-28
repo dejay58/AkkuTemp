@@ -5,6 +5,8 @@ import UIKit
 
 struct ContentView: View {
     @EnvironmentObject private var monitor: TemperatureMonitor
+    @EnvironmentObject private var alarm: AlarmManager
+    @EnvironmentObject private var updater: UpdateChecker
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
     @State private var showAllSensors = false
@@ -12,12 +14,15 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
+                bannerSection
                 headerSection
                 detailsSection
+                alarmSection
                 displaySection
                 historySection
                 cyclesSection
                 sensorsSection
+                updateSection
                 aboutSection
             }
             .listStyle(.insetGrouped)
@@ -32,6 +37,126 @@ struct ContentView: View {
             } message: {
                 Text(monitor.lastError ?? "")
             }
+        }
+    }
+
+    // MARK: - Banner (Alarm / Update)
+
+    @ViewBuilder
+    private var bannerSection: some View {
+        if alarm.enabled && alarm.level != .normal {
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: alarm.level == .high ? "flame.fill" : "snowflake")
+                        .font(.title)
+                        .symbolEffect(.pulse, isActive: !alarm.acknowledged)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("ALARM: \(alarm.levelText)").font(.headline)
+                        Text(alarm.level == .high
+                             ? "Schwelle \(Fmt.temp(alarm.highThreshold)) erreicht"
+                             : "Schwelle \(Fmt.temp(alarm.lowThreshold)) erreicht")
+                            .font(.caption)
+                    }
+                    Spacer()
+                    if !alarm.acknowledged {
+                        Button("Quittieren") { alarm.acknowledge() }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.white.opacity(0.25))
+                    } else {
+                        Image(systemName: "checkmark.circle.fill")
+                    }
+                }
+                .foregroundStyle(.white)
+                .listRowBackground(alarm.level == .high ? Color.red : Color.blue)
+            }
+        }
+        if let remote = updater.available {
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.down.app.fill").font(.title)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Update verfügbar").font(.headline)
+                        Text("Version \(remote.version) (Build \(remote.build))").font(.caption)
+                    }
+                    Spacer()
+                    Button("Installieren") { updater.install() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.white.opacity(0.25))
+                }
+                .foregroundStyle(.white)
+                .listRowBackground(Color.indigo)
+            }
+        }
+    }
+
+    // MARK: - Alarm
+
+    private static let repeatOptions: [LabeledOption<Int>] = [
+        LabeledOption(label: "Nur einmal", value: 0),
+        LabeledOption(label: "Jede Minute", value: 1),
+        LabeledOption(label: "Alle 5 Min.", value: 5),
+        LabeledOption(label: "Alle 10 Min.", value: 10),
+        LabeledOption(label: "Alle 30 Min.", value: 30)
+    ]
+
+    private var alarmSection: some View {
+        Section {
+            Toggle(isOn: $alarm.enabled) {
+                Label("Temperatur-Alarm", systemImage: "bell.badge.fill")
+            }
+            if alarm.enabled {
+                Stepper(value: $alarm.highThreshold, in: (alarm.lowThreshold + 2)...60, step: 0.5) {
+                    LabeledContent {
+                        Text(Fmt.temp(alarm.highThreshold)).monospacedDigit().foregroundStyle(.red)
+                    } label: {
+                        Label("Obere Schwelle", systemImage: "thermometer.high")
+                    }
+                }
+                Stepper(value: $alarm.lowThreshold, in: -20...(alarm.highThreshold - 2), step: 0.5) {
+                    LabeledContent {
+                        Text(Fmt.temp(alarm.lowThreshold)).monospacedDigit().foregroundStyle(.cyan)
+                    } label: {
+                        Label("Untere Schwelle", systemImage: "thermometer.low")
+                    }
+                }
+                Picker(selection: $alarm.repeatMinutes) {
+                    ForEach(Self.repeatOptions) { option in Text(option.label).tag(option.value) }
+                } label: {
+                    Label("Wiederholen", systemImage: "repeat")
+                }
+                Toggle(isOn: $alarm.soundEnabled) {
+                    Label("Ton", systemImage: "speaker.wave.2.fill")
+                }
+                Toggle(isOn: $alarm.notifyOnRecovery) {
+                    Label("Entwarnung melden", systemImage: "checkmark.seal")
+                }
+                Button {
+                    alarm.test(current: monitor.snapshot?.batteryC)
+                } label: {
+                    Label("Probealarm auslösen", systemImage: "bell.and.waves.left.and.right")
+                }
+                if alarm.permissionDenied {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    } label: {
+                        Label("Mitteilungen sind aus – in Einstellungen erlauben", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                }
+                if !monitor.backgroundMode {
+                    Button {
+                        monitor.backgroundMode = true
+                    } label: {
+                        Label("Hintergrund-Modus einschalten (nötig für Alarm bei geschlossener App)",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+        } header: {
+            Text("Alarm")
+        } footer: {
+            Text("Bei Über- oder Unterschreiten gibt es eine Mitteilung mit Ton, die Live-Aktivität klappt mit Ton auf und färbt sich rot bzw. blau. In der App ertönt zusätzlich ein Alarmton mit Vibration. Der Alarm endet automatisch, wenn die Temperatur wieder \(Fmt.temp(alarm.hysteresis, decimals: 0)) innerhalb der Grenzen liegt. Hinweis: Lautlos-Modus und Fokus können den Ton unterdrücken.")
         }
     }
 
@@ -133,13 +258,20 @@ struct ContentView: View {
             Toggle(isOn: $monitor.backgroundMode) {
                 Label("Hintergrund-Modus", systemImage: "moon.zzz.fill")
             }
+            if monitor.backgroundMode {
+                Picker(selection: $monitor.backgroundInterval) {
+                    ForEach(TemperatureMonitor.intervalOptions) { option in Text(option.label).tag(option.value) }
+                } label: {
+                    Label("Aktualisierung im Hintergrund", systemImage: "timer")
+                }
+            }
         } header: {
             Text("Neben der Uhr anzeigen")
         } footer: {
             Text("""
             Die Live-Aktivität zeigt die Temperatur in der Dynamic Island direkt neben der Uhr und auf dem Sperrbildschirm. iOS beendet sie nach spätestens 8 Stunden – dann einfach die App kurz öffnen.
 
-            Hintergrund-Modus: Hält die App per stiller Audiowiedergabe aktiv, damit Live-Aktivität und Widget auch bei geschlossener App alle 30 Sekunden aktualisiert werden. Verbraucht etwas mehr Akku.
+            Hintergrund-Modus: Hält die App per stiller Audiowiedergabe aktiv, damit Live-Aktivität, Widget und Alarm auch bei geschlossener App im gewählten Intervall aktualisiert werden. Ohne ihn friert iOS die App ein, sobald du sie verlässt – dann bleibt die Anzeige auf dem Sperrbildschirm stehen. Kürzere Intervalle verbrauchen etwas mehr Akku (die Live-Aktivität ändert sich nur, wenn sich die Temperatur um mind. 0,1 °C ändert).
 
             Widgets: Homescreen lange drücken › „+“ › AkkuTemp. Für die Zeile über der Uhr: Sperrbildschirm lange drücken › Anpassen › Sperrbildschirm › Feld über der Uhr antippen › AkkuTemp.
             """)
@@ -286,6 +418,45 @@ struct ContentView: View {
         case 3: return String(format: "%.3f V", r.value)
         case 5: return Fmt.temp(r.value)
         default: return String(format: "%.3f", r.value)
+        }
+    }
+
+    // MARK: - Updates
+
+    private var updateSection: some View {
+        Section {
+            LabeledContent("Installiert", value: "Version \(updater.currentVersion) (Build \(updater.currentBuild))")
+            if let remote = updater.available {
+                LabeledContent("Verfügbar", value: "Version \(remote.version) (Build \(remote.build))")
+                if let notes = remote.notes, !notes.isEmpty {
+                    Text(notes).font(.caption).foregroundStyle(.secondary)
+                }
+                Button {
+                    updater.install()
+                } label: {
+                    Label("Update jetzt installieren", systemImage: "arrow.down.circle.fill")
+                }
+            }
+            Button {
+                Task { await updater.check() }
+            } label: {
+                HStack {
+                    Label("Nach Updates suchen", systemImage: "arrow.clockwise")
+                    if updater.isChecking { Spacer(); ProgressView() }
+                }
+            }
+            .disabled(updater.isChecking)
+            if let last = updater.lastCheck {
+                Text("Zuletzt geprüft: \(last.formatted(date: .abbreviated, time: .shortened))\(updater.available == nil ? " – aktuell" : "")")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            if let err = updater.lastError {
+                Text(err).font(.caption2).foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Text("Die App prüft beim Öffnen automatisch, ob auf deiner Installationsseite eine neuere Version liegt. Ein Tipp auf „Installieren“ aktualisiert die App – Einstellungen, Verlauf und Ladezyklen bleiben erhalten.")
         }
     }
 

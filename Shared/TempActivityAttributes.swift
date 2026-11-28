@@ -9,6 +9,12 @@ struct TempActivityAttributes: ActivityAttributes {
         var hottestC: Double?
         var isCharging: Bool
         var updated: Date
+        /// -1 = zu kalt, 0 = normal, 1 = zu heiß (optional, damit ältere Zustände dekodierbar bleiben)
+        var alarm: Int?
+        var highThreshold: Double?
+        var lowThreshold: Double?
+
+        var isAlarm: Bool { (alarm ?? 0) != 0 }
     }
 
     var startedAt: Date

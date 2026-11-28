@@ -9,15 +9,16 @@ struct TempLiveActivity: Widget {
             // Sperrbildschirm / Mitteilungszentrale / iPhones ohne Dynamic Island
             LockScreenTempView(state: context.state)
                 .padding(16)
-                .activityBackgroundTint(Color(red: 0.10, green: 0.11, blue: 0.27).opacity(0.85))
+                .activityBackgroundTint(backgroundTint(context.state))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("Akku", systemImage: "thermometer.medium")
+                    Label(s.isAlarm ? "ALARM" : "Akku",
+                          systemImage: s.isAlarm ? "exclamationmark.triangle.fill" : "thermometer.medium")
                         .font(.headline)
-                        .foregroundStyle(Fmt.color(s.batteryC))
+                        .foregroundStyle(s.isAlarm ? alarmColor(s) : Fmt.color(s.batteryC))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Text(Fmt.temp(s.batteryC))
@@ -27,7 +28,14 @@ struct TempLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     HStack {
-                        Text(Fmt.verdict(s.batteryC))
+                        if s.isAlarm {
+                            Text((s.alarm ?? 0) > 0
+                                 ? "Über \(Fmt.temp(s.highThreshold))"
+                                 : "Unter \(Fmt.temp(s.lowThreshold))")
+                                .foregroundStyle(alarmColor(s))
+                        } else {
+                            Text(Fmt.verdict(s.batteryC))
+                        }
                         Spacer()
                         if s.isCharging { Image(systemName: "bolt.fill").foregroundStyle(.yellow) }
                         Text(s.updated, style: .time)
@@ -36,8 +44,9 @@ struct TempLiveActivity: Widget {
                     .font(.caption)
                 }
             } compactLeading: {
-                Image(systemName: s.isCharging ? "bolt.batteryblock.fill" : "thermometer.medium")
-                    .foregroundStyle(Fmt.color(s.batteryC))
+                Image(systemName: s.isAlarm ? "exclamationmark.triangle.fill"
+                                            : (s.isCharging ? "bolt.batteryblock.fill" : "thermometer.medium"))
+                    .foregroundStyle(s.isAlarm ? alarmColor(s) : Fmt.color(s.batteryC))
             } compactTrailing: {
                 Text(Fmt.short(s.batteryC))
                     .monospacedDigit()
@@ -47,9 +56,21 @@ struct TempLiveActivity: Widget {
                     .monospacedDigit()
                     .foregroundStyle(Fmt.color(s.batteryC))
             }
-            .keylineTint(Fmt.color(s.batteryC))
+            .keylineTint(s.isAlarm ? alarmColor(s) : Fmt.color(s.batteryC))
         }
     }
+
+    private func backgroundTint(_ s: TempActivityAttributes.ContentState) -> Color {
+        switch s.alarm ?? 0 {
+        case 1: return Color.red.opacity(0.85)
+        case -1: return Color.blue.opacity(0.85)
+        default: return Color(red: 0.10, green: 0.11, blue: 0.27).opacity(0.85)
+        }
+    }
+}
+
+func alarmColor(_ s: TempActivityAttributes.ContentState) -> Color {
+    (s.alarm ?? 0) > 0 ? .red : .cyan
 }
 
 struct LockScreenTempView: View {
@@ -61,13 +82,14 @@ struct LockScreenTempView: View {
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(Fmt.color(state.batteryC))
             VStack(alignment: .leading, spacing: 2) {
-                Text("Akkutemperatur")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.75))
+                Text(state.isAlarm ? ((state.alarm ?? 0) > 0 ? "⚠️ ALARM – ZU HEISS" : "⚠️ ALARM – ZU KALT")
+                                   : "Akkutemperatur")
+                    .font(.caption.weight(state.isAlarm ? .bold : .regular))
+                    .foregroundStyle(.white.opacity(state.isAlarm ? 1 : 0.75))
                 Text(Fmt.temp(state.batteryC))
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(Fmt.color(state.batteryC))
+                    .foregroundStyle(state.isAlarm ? .white : Fmt.color(state.batteryC))
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {

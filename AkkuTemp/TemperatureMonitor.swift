@@ -31,6 +31,22 @@ final class TemperatureMonitor: ObservableObject {
     @Published var autoLiveActivity: Bool = UserDefaults.standard.bool(forKey: "autoLiveActivity") {
         didSet { UserDefaults.standard.set(autoLiveActivity, forKey: "autoLiveActivity") }
     }
+    /// Messintervall im Hintergrund (Sekunden) – bestimmt, wie oft Live-Aktivität,
+    /// Widget und Alarm bei geschlossener App aktualisiert werden.
+    @Published var backgroundInterval: Double = UserDefaults.standard.object(forKey: "bgInterval") as? Double ?? 30 {
+        didSet {
+            UserDefaults.standard.set(backgroundInterval, forKey: "bgInterval")
+            reschedule()
+        }
+    }
+    static let intervalOptions: [LabeledOption<Double>] = [
+        LabeledOption(label: "5 Sek.", value: 5),
+        LabeledOption(label: "10 Sek.", value: 10),
+        LabeledOption(label: "30 Sek.", value: 30),
+        LabeledOption(label: "1 Min.", value: 60),
+        LabeledOption(label: "2 Min.", value: 120),
+        LabeledOption(label: "5 Min.", value: 300)
+    ]
 
     // MARK: Intern
     private var timer: Timer?
@@ -39,7 +55,7 @@ final class TemperatureMonitor: ObservableObject {
     private var lastWidgetTemp: Double?
     private var lastSharedSave: Date = .distantPast
 
-    private var interval: TimeInterval { isForeground ? 2 : 30 }
+    private var interval: TimeInterval { isForeground ? 2 : backgroundInterval }
 
     init() {
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -64,6 +80,7 @@ final class TemperatureMonitor: ObservableObject {
             reschedule()
             if autoLiveActivity, !LiveActivityManager.shared.isActive { startLiveActivity() }
             liveActivityActive = LiveActivityManager.shared.isActive
+            UpdateChecker.shared.checkIfDue()
         case .background:
             isForeground = false
             // Beim Verlassen der App sofort Widget mit dem neuesten Wert versorgen
@@ -110,7 +127,9 @@ final class TemperatureMonitor: ObservableObject {
         if HistoryStore.shared.add(result.snapshot) {
             history = HistoryStore.shared.points
         }
+        AlarmManager.shared.evaluate(result.snapshot.batteryC, isForeground: isForeground)
         publish(result.snapshot)
+        if !isForeground { UpdateChecker.shared.checkIfDue(minInterval: 6 * 3600) }
     }
 
     /// Verteilt den Messwert an Widget (Keychain + Reload) und Live-Aktivität – gedrosselt.
@@ -121,9 +140,10 @@ final class TemperatureMonitor: ObservableObject {
             lastSharedSave = now
         }
 
-        // Widget-Neuladen: bei Änderung ≥ 0,5 °C oder spätestens alle 5 Minuten
-        let changed = abs((s.batteryC ?? 0) - (lastWidgetTemp ?? -100)) >= 0.5
-        let minGap: TimeInterval = changed ? 60 : 300
+        // Widget-Neuladen: sobald sich der angezeigte Wert (0,1 °C) ändert – höchstens im
+        // eingestellten Intervall (mind. 30 s) –, sonst spätestens alle 5 Minuten.
+        let changed = abs((s.batteryC ?? 0) - (lastWidgetTemp ?? -100)) >= 0.1
+        let minGap: TimeInterval = changed ? max(30, isForeground ? 30 : backgroundInterval) : 300
         if now.timeIntervalSince(lastWidgetReload) >= minGap {
             SharedStore.saveSnapshot(s)
             WidgetCenter.shared.reloadAllTimelines()

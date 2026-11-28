@@ -26,9 +26,9 @@ struct TempProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TempEntry>) -> Void) {
         let entry = makeEntry()
-        // iOS entscheidet selbst, wie oft Widgets neu geladen werden (Budget ca. alle 15 Min).
+        // iOS entscheidet selbst, wie oft Widgets neu geladen werden (Budget meist ca. alle 15 Min).
         // Häufiger geht es, wenn die App (z. B. im Hintergrund-Modus) neu laden lässt.
-        let next = Date().addingTimeInterval(15 * 60)
+        let next = Date().addingTimeInterval(5 * 60)
         completion(Timeline(entries: [entry], policy: .after(next)))
     }
 

@@ -22,6 +22,7 @@ struct GetBatteryTemperatureIntent: AppIntent {
         }
         SharedStore.saveSnapshot(result.snapshot)
         HistoryStore.shared.add(result.snapshot)
+        AlarmManager.shared.evaluate(c, isForeground: false)
         WidgetCenter.shared.reloadAllTimelines()
         await LiveActivityManager.shared.update(with: result.snapshot, force: true)
         let rounded = (c * 10).rounded() / 10

@@ -38,10 +38,14 @@ final class LiveActivityManager {
 
     static func state(from s: TemperatureSnapshot) -> TempActivityAttributes.ContentState {
         let st = UIDevice.current.batteryState
+        let alarm = AlarmManager.shared
         return .init(batteryC: s.batteryC,
                      hottestC: s.hottestC,
                      isCharging: st == .charging || st == .full,
-                     updated: s.date)
+                     updated: s.date,
+                     alarm: alarm.enabled ? alarm.level.rawValue : 0,
+                     highThreshold: alarm.enabled ? alarm.highThreshold : nil,
+                     lowThreshold: alarm.enabled ? alarm.lowThreshold : nil)
     }
 
     func start(with snapshot: TemperatureSnapshot) throws {
@@ -57,17 +61,27 @@ final class LiveActivityManager {
 
     /// Aktualisiert die Live-Aktivität. `force` ignoriert die Drosselung.
     func update(with snapshot: TemperatureSnapshot, force: Bool = false) async {
+        // Ausstehenden Alarm immer abholen, damit er nicht später unerwartet auftaucht
+        let alert = AlarmManager.shared.takeActivityAlert()
         refresh()
         guard let activity else { return }
         let state = Self.state(from: snapshot)
-        if !force, let last = lastPushed {
+        if !force, alert == nil, let last = lastPushed {
             let tempChanged = abs((state.batteryC ?? 0) - (last.batteryC ?? 0)) >= 0.1
             let chargingChanged = state.isCharging != last.isCharging
-            let old = state.updated.timeIntervalSince(last.updated) > 5 * 60
-            guard tempChanged || chargingChanged || old else { return }
+            let alarmChanged = state.alarm != last.alarm
+            let old = state.updated.timeIntervalSince(last.updated) >= 60
+            guard tempChanged || chargingChanged || alarmChanged || old else { return }
         }
         lastPushed = state
-        await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(15 * 60)))
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(15 * 60))
+        if let alert {
+            // Klappt die Dynamic Island auf, spielt einen Ton und weckt den Sperrbildschirm
+            let config = AlertConfiguration(title: "\(alert.title)", body: "\(alert.body)", sound: .default)
+            await activity.update(content, alertConfiguration: config)
+        } else {
+            await activity.update(content)
+        }
     }
 
     func stop() async {

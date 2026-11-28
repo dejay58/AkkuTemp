@@ -10,7 +10,9 @@ else
   BASE_URL="https://${OWNER_LOWER}.github.io/${REPO_NAME}"
 fi
 
-VERSION="1.0"
+VERSION=$(grep -m1 "MARKETING_VERSION" project.yml | sed -E 's/.*"([^"]+)".*/\1/')
+[ -n "$VERSION" ] || VERSION="1.0"
+NOTES=$(git log -1 --pretty=%s 2>/dev/null || echo "")
 BUILD="${BUILD_NUMBER:-1}"
 DATE=$(TZ=Europe/Vienna date "+%d.%m.%Y %H:%M")
 
@@ -19,6 +21,13 @@ cp build/AkkuTemp.ipa site/AkkuTemp.ipa
 cp AkkuTemp/Assets.xcassets/AppIcon.appiconset/AppIcon.png site/icon.png
 sips -z 57 57 site/icon.png --out site/icon57.png >/dev/null 2>&1 || cp site/icon.png site/icon57.png
 touch site/.nojekyll
+
+# Versionsinfo für die Update-Prüfung in der App
+python3 - "$VERSION" "$BUILD" "$DATE" "$NOTES" > site/version.json <<'PY'
+import json, sys
+v, b, d, n = sys.argv[1:5]
+print(json.dumps({"version": v, "build": int(b), "date": d, "notes": n}, ensure_ascii=False))
+PY
 
 cat > site/manifest.plist <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -56,7 +65,9 @@ cat > site/manifest.plist <<EOF
 </plist>
 EOF
 
-INSTALL_URL="itms-services://?action=download-manifest&amp;url=${BASE_URL}/manifest.plist?b=${BUILD}"
+# Manifest-URL URL-kodiert übergeben (sonst ignoriert iOS den Link teilweise)
+MANIFEST_ENC=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1], safe=''))" "${BASE_URL}/manifest.plist")
+INSTALL_URL="itms-services://?action=download-manifest&amp;url=${MANIFEST_ENC}"
 
 cat > site/index.html <<EOF
 <!DOCTYPE html>

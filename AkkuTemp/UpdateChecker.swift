@@ -1,0 +1,101 @@
+import Foundation
+import UIKit
+import UserNotifications
+
+/// Prüft auf der eigenen GitHub-Pages-Seite, ob eine neuere Version gebaut wurde,
+/// und installiert sie auf Wunsch direkt (OTA, über die Ad-hoc-Installationsseite).
+/// Daten und Einstellungen der App bleiben beim Update erhalten.
+@MainActor
+final class UpdateChecker: ObservableObject {
+    static let shared = UpdateChecker()
+
+    struct RemoteVersion: Decodable {
+        let build: Int
+        let version: String
+        let date: String?
+        let notes: String?
+    }
+
+    @Published private(set) var available: RemoteVersion?
+    @Published private(set) var isChecking = false
+    @Published private(set) var lastCheck: Date? = UserDefaults.standard.object(forKey: "update.lastCheck") as? Date
+    @Published private(set) var lastError: String?
+
+    private var notifiedBuild: Int = UserDefaults.standard.integer(forKey: "update.notifiedBuild")
+
+    let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    let currentBuild = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0
+
+    /// z. B. https://dejay58.github.io/AkkuTemp
+    let baseURL: URL? = {
+        guard let repo = Bundle.main.object(forInfoDictionaryKey: "AKUpdateRepo") as? String,
+              repo.contains("/"), !repo.contains("$") else { return nil }
+        let parts = repo.split(separator: "/", maxSplits: 1).map(String.init)
+        let owner = parts[0].lowercased()
+        let name = parts[1]
+        if name.lowercased() == "\(owner).github.io" { return URL(string: "https://\(owner).github.io") }
+        return URL(string: "https://\(owner).github.io/\(name)")
+    }()
+
+    var installPageURL: URL? { baseURL }
+
+    var installURL: URL? {
+        guard let base = baseURL else { return nil }
+        let manifest = base.appendingPathComponent("manifest.plist").absoluteString
+        let enc = manifest.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? manifest
+        return URL(string: "itms-services://?action=download-manifest&url=\(enc)")
+    }
+
+    private init() {}
+
+    /// Prüft höchstens alle `minInterval` Sekunden (automatisch beim Öffnen / im Hintergrund).
+    func checkIfDue(minInterval: TimeInterval = 3 * 3600) {
+        if let last = lastCheck, Date().timeIntervalSince(last) < minInterval { return }
+        Task { await check() }
+    }
+
+    func check() async {
+        guard let base = baseURL, !isChecking else { return }
+        isChecking = true
+        defer { isChecking = false }
+        var comps = URLComponents(url: base.appendingPathComponent("version.json"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970)))]
+        guard let url = comps?.url else { return }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
+        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        do {
+            let (data, _) = try await URLSession.shared.data(for: req)
+            let remote = try JSONDecoder().decode(RemoteVersion.self, from: data)
+            lastError = nil
+            lastCheck = Date()
+            UserDefaults.standard.set(lastCheck, forKey: "update.lastCheck")
+            if remote.build > currentBuild {
+                available = remote
+                notifyIfNeeded(remote)
+            } else {
+                available = nil
+            }
+        } catch {
+            lastError = "Update-Prüfung fehlgeschlagen: \(error.localizedDescription)"
+        }
+    }
+
+    /// Startet die Installation – iOS fragt „… möchte AkkuTemp installieren“.
+    func install() {
+        guard let url = installURL else { return }
+        UIApplication.shared.open(url)
+    }
+
+    private func notifyIfNeeded(_ remote: RemoteVersion) {
+        guard remote.build != notifiedBuild else { return }
+        notifiedBuild = remote.build
+        UserDefaults.standard.set(remote.build, forKey: "update.notifiedBuild")
+        guard UIApplication.shared.applicationState != .active else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "AkkuTemp-Update verfügbar"
+        content.body = "Version \(remote.version) (Build \(remote.build)) – öffne die App zum Installieren."
+        content.interruptionLevel = .passive
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "akkutemp.update", content: content, trigger: nil))
+    }
+}

@@ -5,6 +5,9 @@
 	<!-- Gemeinsame Keychain-Gruppe für App und Widget (braucht keine App Group im Developer-Portal) -->
 	<key>AKKeychainGroup</key>
 	<string>$(DEVELOPMENT_TEAM).$(AK_SHARED_ID).shared</string>
+	<!-- GitHub-Repository (owner/name) für die Update-Prüfung, wird beim Build gesetzt -->
+	<key>AKUpdateRepo</key>
+	<string>$(AK_UPDATE_REPO)</string>
 	<!-- Live-Aktivitäten (Dynamic Island + Sperrbildschirm) -->
 	<key>NSSupportsLiveActivities</key>
 	<true/>
