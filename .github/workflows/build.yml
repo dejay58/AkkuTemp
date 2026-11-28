@@ -1,0 +1,106 @@
+name: App bauen & installieren
+
+# Läuft bei jedem Push auf "main" und kann manuell gestartet werden
+# (Actions › "App bauen & installieren" › "Run workflow").
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # fastlane match speichert das verschlüsselte Zertifikat im Branch "certificates"
+  pages: write      # Installationsseite auf GitHub Pages
+  id-token: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      TEAM_ID: ${{ secrets.TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      DEVICE_UDIDS: ${{ secrets.DEVICE_UDIDS }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_HIDE_CHANGELOG: "1"
+      FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secrets prüfen
+        run: |
+          missing=0
+          for s in TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 DEVICE_UDIDS MATCH_PASSWORD; do
+            if [ -z "${!s}" ]; then echo "::error::Secret $s fehlt (Settings › Secrets and variables › Actions)"; missing=1; fi
+          done
+          [ $missing -eq 0 ] || exit 1
+          case "$ASC_KEY_P8" in
+            *"BEGIN PRIVATE KEY"*) ;;
+            *) echo "::error::ASC_KEY_P8 muss den kompletten Inhalt der .p8-Datei enthalten (inkl. -----BEGIN PRIVATE KEY----- Zeile)"; exit 1;;
+          esac
+          echo "Alle Secrets vorhanden ✔"
+
+      - name: Bundle-ID festlegen
+        run: |
+          TEAM_LOWER=$(echo "$TEAM_ID" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')
+          APP_ID="${{ vars.APP_ID }}"
+          [ -n "$APP_ID" ] || APP_ID="com.akkutemp.t${TEAM_LOWER}"
+          echo "APP_ID=$APP_ID" >> "$GITHUB_ENV"
+          echo "Bundle-ID: $APP_ID"
+
+      - name: Xcode-Version
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: XcodeGen installieren & Projekt erzeugen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      - name: Git-Identität (für fastlane match)
+        run: |
+          git config --global user.name "AkkuTemp CI"
+          git config --global user.email "ci@akkutemp.invalid"
+
+      - name: Signieren & bauen (fastlane)
+        run: bundle exec fastlane ios adhoc
+
+      - name: IPA als Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: AkkuTemp-${{ github.run_number }}
+          path: build/AkkuTemp.ipa
+          if-no-files-found: error
+
+      - name: Installationsseite erzeugen
+        run: bash scripts/make_install_page.sh
+
+      - name: Seite hochladen
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Auf GitHub Pages veröffentlichen
+        id: deployment
+        uses: actions/deploy-pages@v4
