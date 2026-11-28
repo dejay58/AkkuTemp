@@ -1,0 +1,217 @@
+import Foundation
+import SwiftUI
+import UIKit
+import WidgetKit
+
+/// Zentrale Messlogik der App: liest die Sensoren periodisch, führt den Verlauf,
+/// aktualisiert Widget (über den gemeinsamen Speicher) und Live-Aktivität.
+@MainActor
+final class TemperatureMonitor: ObservableObject {
+
+    // MARK: Veröffentlichte Werte
+    @Published private(set) var snapshot: TemperatureSnapshot?
+    @Published private(set) var readings: [HIDSensors.Reading] = []
+    @Published private(set) var sensorsAvailable = true
+    @Published private(set) var thermalState: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
+    @Published private(set) var batteryLevel: Float = -1
+    @Published private(set) var batteryState: UIDevice.BatteryState = .unknown
+    @Published private(set) var history: [HistoryPoint] = []
+    @Published private(set) var cycles: CycleInfo? = SharedStore.loadCycles()
+    @Published private(set) var liveActivityActive = false
+    @Published var lastError: String?
+
+    // MARK: Einstellungen
+    @Published var backgroundMode: Bool = UserDefaults.standard.bool(forKey: "backgroundMode") {
+        didSet {
+            UserDefaults.standard.set(backgroundMode, forKey: "backgroundMode")
+            backgroundMode ? BackgroundKeeper.shared.start() : BackgroundKeeper.shared.stop()
+            reschedule()
+        }
+    }
+    @Published var autoLiveActivity: Bool = UserDefaults.standard.bool(forKey: "autoLiveActivity") {
+        didSet { UserDefaults.standard.set(autoLiveActivity, forKey: "autoLiveActivity") }
+    }
+
+    // MARK: Intern
+    private var timer: Timer?
+    private var isForeground = true
+    private var lastWidgetReload: Date = .distantPast
+    private var lastWidgetTemp: Double?
+    private var lastSharedSave: Date = .distantPast
+
+    private var interval: TimeInterval { isForeground ? 2 : 30 }
+
+    init() {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        history = HistoryStore.shared.points
+        NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.thermalState = ProcessInfo.processInfo.thermalState }
+        }
+        if backgroundMode { BackgroundKeeper.shared.start() }
+        liveActivityActive = LiveActivityManager.shared.isActive
+        tick()
+        reschedule()
+    }
+
+    // MARK: Lebenszyklus
+
+    func scenePhaseChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            isForeground = true
+            tick()
+            reschedule()
+            if autoLiveActivity, !LiveActivityManager.shared.isActive { startLiveActivity() }
+            liveActivityActive = LiveActivityManager.shared.isActive
+        case .background:
+            isForeground = false
+            // Beim Verlassen der App sofort Widget mit dem neuesten Wert versorgen
+            if let s = snapshot {
+                SharedStore.saveSnapshot(s)
+                WidgetCenter.shared.reloadAllTimelines()
+                lastWidgetReload = Date()
+            }
+            reschedule()
+        default:
+            break
+        }
+    }
+
+    private func reschedule() {
+        timer?.invalidate()
+        timer = nil
+        // Im Hintergrund nur weiter messen, wenn der Hintergrund-Modus aktiv ist
+        guard isForeground || backgroundMode else { return }
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        t.tolerance = interval * 0.2
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    // MARK: Messung
+
+    func tick() {
+        let device = UIDevice.current
+        batteryLevel = device.batteryLevel
+        batteryState = device.batteryState
+        thermalState = ProcessInfo.processInfo.thermalState
+
+        guard let result = SensorAnalysis.readNow() else {
+            sensorsAvailable = false
+            return
+        }
+        sensorsAvailable = result.snapshot.batteryC != nil || result.snapshot.temperatureSensorCount > 0
+        snapshot = result.snapshot
+        if isForeground { readings = result.readings }
+
+        if HistoryStore.shared.add(result.snapshot) {
+            history = HistoryStore.shared.points
+        }
+        publish(result.snapshot)
+    }
+
+    /// Verteilt den Messwert an Widget (Keychain + Reload) und Live-Aktivität – gedrosselt.
+    private func publish(_ s: TemperatureSnapshot) {
+        let now = Date()
+        if now.timeIntervalSince(lastSharedSave) >= 15 {
+            SharedStore.saveSnapshot(s)
+            lastSharedSave = now
+        }
+
+        // Widget-Neuladen: bei Änderung ≥ 0,5 °C oder spätestens alle 5 Minuten
+        let changed = abs((s.batteryC ?? 0) - (lastWidgetTemp ?? -100)) >= 0.5
+        let minGap: TimeInterval = changed ? 60 : 300
+        if now.timeIntervalSince(lastWidgetReload) >= minGap {
+            SharedStore.saveSnapshot(s)
+            WidgetCenter.shared.reloadAllTimelines()
+            lastWidgetReload = now
+            lastWidgetTemp = s.batteryC
+        }
+
+        Task { await LiveActivityManager.shared.update(with: s) }
+    }
+
+    // MARK: Live-Aktivität
+
+    func startLiveActivity() {
+        guard let s = snapshot else { lastError = "Noch kein Messwert vorhanden."; return }
+        guard LiveActivityManager.shared.isEnabledInSettings else {
+            lastError = "Live-Aktivitäten sind deaktiviert. Aktiviere sie unter Einstellungen › AkkuTemp › Live-Aktivitäten."
+            return
+        }
+        do {
+            try LiveActivityManager.shared.start(with: s)
+        } catch {
+            lastError = "Live-Aktivität konnte nicht gestartet werden: \(error.localizedDescription)"
+        }
+        liveActivityActive = LiveActivityManager.shared.isActive
+    }
+
+    func stopLiveActivity() {
+        Task {
+            await LiveActivityManager.shared.stop()
+            liveActivityActive = false
+        }
+    }
+
+    // MARK: Ladezyklen-Import
+
+    func importAnalytics(from url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            let info = try AnalyticsParser.parse(data: data, fileName: url.lastPathComponent)
+            cycles = info
+            SharedStore.saveCycles(info)
+            WidgetCenter.shared.reloadAllTimelines()
+            if info.looksLikeWatch {
+                lastError = "Achtung: Diese Datei scheint von deiner Apple Watch zu stammen. Nimm die Datei deines iPhones."
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func importAnalytics(text: String) {
+        do {
+            let info = try AnalyticsParser.parse(text: text, fileName: "Zwischenablage")
+            cycles = info
+            SharedStore.saveCycles(info)
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func clearHistory() {
+        HistoryStore.shared.clear()
+        history = []
+    }
+
+    // MARK: Hilfen für die Anzeige
+
+    var thermalStateText: String {
+        switch thermalState {
+        case .nominal: return "Normal"
+        case .fair: return "Erhöht"
+        case .serious: return "Hoch – Leistung evtl. reduziert"
+        case .critical: return "Kritisch – Leistung stark reduziert"
+        @unknown default: return "Unbekannt"
+        }
+    }
+
+    var batteryText: String {
+        guard batteryLevel >= 0 else { return "–" }
+        let pct = Int((batteryLevel * 100).rounded())
+        switch batteryState {
+        case .charging: return "\(pct) % · lädt"
+        case .full: return "\(pct) % · voll"
+        case .unplugged: return "\(pct) %"
+        default: return "\(pct) %"
+        }
+    }
+}

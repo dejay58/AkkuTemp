@@ -1,0 +1,97 @@
+# AkkuTemp – Signieren & Bauen in GitHub Actions (kein Mac nötig)
+#
+# Ablauf:
+#  1. Mit dem App-Store-Connect-API-Schlüssel anmelden
+#  2. iPhone(s) im Developer-Portal registrieren
+#  3. App-IDs (App + Widget) anlegen, falls nicht vorhanden
+#  4. Zertifikat + Ad-hoc-Profile mit fastlane match erzeugen bzw. wiederverwenden
+#     (verschlüsselt im Branch "certificates" dieses Repositories gespeichert)
+#  5. App bauen und als signierte .ipa exportieren
+
+require "base64"
+
+default_platform(:ios)
+
+platform :ios do
+  desc "Signierte Ad-hoc-IPA bauen"
+  lane :adhoc do
+    team_id   = ENV.fetch("TEAM_ID")
+    app_id    = ENV.fetch("APP_ID")
+    widget_id = "#{app_id}.widget"
+
+    setup_ci # temporärer Schlüsselbund auf dem CI-Mac
+
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_content: ENV.fetch("ASC_KEY_P8"),
+      in_house: false
+    )
+
+    # --- Geräte registrieren -------------------------------------------------
+    udids = ENV.fetch("DEVICE_UDIDS", "").split(/[\s,;]+/).map(&:strip).reject(&:empty?)
+    UI.user_error!("Secret DEVICE_UDIDS ist leer – bitte die UDID deines iPhones eintragen.") if udids.empty?
+    devices = {}
+    udids.each_with_index { |u, i| devices["AkkuTemp Geraet #{i + 1}"] = u }
+    register_devices(devices: devices, api_key: api_key, team_id: team_id, platform: "ios")
+
+    # --- App-IDs anlegen -----------------------------------------------------
+    [app_id, widget_id].each do |bid|
+      if Spaceship::ConnectAPI::BundleId.find(bid)
+        UI.message("App-ID vorhanden: #{bid}")
+      else
+        UI.message("Lege App-ID an: #{bid}")
+        Spaceship::ConnectAPI::BundleId.create(
+          name: "AkkuTemp #{bid == widget_id ? 'Widget' : 'App'}",
+          identifier: bid,
+          platform: "IOS"
+        )
+      end
+    end
+
+    # --- Zertifikat & Profile ------------------------------------------------
+    repo = ENV.fetch("GITHUB_REPOSITORY")
+    token = ENV.fetch("GITHUB_TOKEN")
+    match(
+      type: "adhoc",
+      app_identifier: [app_id, widget_id],
+      team_id: team_id,
+      api_key: api_key,
+      readonly: false,
+      force_for_new_devices: true,
+      storage_mode: "git",
+      git_url: "https://github.com/#{repo}.git",
+      git_branch: "certificates",
+      git_basic_authorization: Base64.strict_encode64("x-access-token:#{token}"),
+      shallow_clone: true
+    )
+
+    # SHA-1 des Signierzertifikats aus dem temporären Schlüsselbund holen
+    identities = sh("security find-identity -v -p codesigning", log: false)
+    sha = identities[/\b([0-9A-F]{40})\b/, 1]
+    UI.user_error!("Kein Signierzertifikat im Schlüsselbund gefunden") unless sha
+    UI.message("Signiere mit Zertifikat #{sha}")
+
+    # --- Bauen ---------------------------------------------------------------
+    build_app(
+      project: "AkkuTemp.xcodeproj",
+      scheme: "AkkuTemp",
+      configuration: "Release",
+      export_method: "ad-hoc",
+      output_directory: "build",
+      output_name: "AkkuTemp.ipa",
+      clean: true,
+      xcargs: "CODE_SIGN_IDENTITY=#{sha} DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Manual",
+      export_options: {
+        signingStyle: "manual",
+        signingCertificate: sha,
+        provisioningProfiles: {
+          app_id => "match AdHoc #{app_id}",
+          widget_id => "match AdHoc #{widget_id}"
+        },
+        compileBitcode: false,
+        thinning: "<none>"
+      }
+    )
+  end
+end

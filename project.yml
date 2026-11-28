@@ -1,0 +1,63 @@
+# XcodeGen-Projektbeschreibung. Das .xcodeproj wird in GitHub Actions daraus erzeugt.
+# Die Umgebungsvariablen (TEAM_ID, APP_ID, BUILD_NUMBER) setzt der Workflow.
+name: AkkuTemp
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: de
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ${TEAM_ID}
+    AK_SHARED_ID: ${APP_ID}
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: ${BUILD_NUMBER}
+    CODE_SIGN_STYLE: Manual
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_PREVIEWS: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  AkkuTemp:
+    type: application
+    platform: iOS
+    sources:
+      - path: AkkuTemp
+      - path: Shared
+    dependencies:
+      - target: AkkuTempWidget
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${APP_ID}
+        PROVISIONING_PROFILE_SPECIFIER: "match AdHoc ${APP_ID}"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/App-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/App.entitlements
+        INFOPLIST_KEY_CFBundleDisplayName: AkkuTemp
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  AkkuTempWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: AkkuTempWidget
+      - path: Shared
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${APP_ID}.widget
+        PROVISIONING_PROFILE_SPECIFIER: "match AdHoc ${APP_ID}.widget"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/Widget-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/Widget.entitlements
+        INFOPLIST_KEY_CFBundleDisplayName: AkkuTemp
+        SKIP_INSTALL: YES
