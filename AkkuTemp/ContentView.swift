@@ -18,9 +18,9 @@ struct ContentView: View {
                 bannerSection
                 headerSection
                 detailsSection
+                historySection
                 alarmSection
                 displaySection
-                historySection
                 cyclesSection
                 sensorsSection
                 updateSection
@@ -195,6 +195,25 @@ struct ContentView: View {
                     .tint(Gradient(colors: [.cyan, .green, .green, .yellow, .orange, .red]))
                 }
 
+                if let s = monitor.snapshot, let lo = s.batteryMinC, let hi = s.batteryMaxC, s.batterySensorCount > 1 {
+                    HStack {
+                        Label {
+                            Text("Min \(Fmt.temp(lo))").monospacedDigit()
+                            + Text(s.batteryMinKey.map { " · \($0)" } ?? "").foregroundColor(.secondary)
+                        } icon: {
+                            Image(systemName: "arrow.down").foregroundStyle(.cyan)
+                        }
+                        Spacer()
+                        Label {
+                            Text("Max \(Fmt.temp(hi))").monospacedDigit()
+                            + Text(s.batteryMaxKey.map { " · \($0)" } ?? "").foregroundColor(.secondary)
+                        } icon: {
+                            Image(systemName: "arrow.up").foregroundStyle(.orange)
+                        }
+                    }
+                    .font(.caption)
+                }
+
                 if let s = monitor.snapshot {
                     Text("Akkutemperatur · Median aus \(s.batterySensorCount) Akkusensor\(s.batterySensorCount == 1 ? "" : "en")")
                         .font(.caption)
@@ -213,6 +232,23 @@ struct ContentView: View {
 
     // MARK: - Details
 
+    /// Zeile für eine Sensorgruppe: höchster Wert groß, Spanne klein darunter
+    private func groupRow(_ title: String, icon: String, max: Double?, min: Double?, count: Int?) -> some View {
+        LabeledContent {
+            VStack(alignment: .trailing) {
+                Text(Fmt.temp(max)).monospacedDigit()
+                if let min, let max, let count, count > 1 {
+                    Text("\(count) Sensoren · \(Fmt.temp(min)) – \(Fmt.temp(max))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+        } label: {
+            Label(title, systemImage: icon)
+        }
+    }
+
     private var detailsSection: some View {
         Section("Weitere Werte") {
             LabeledContent {
@@ -220,15 +256,16 @@ struct ContentView: View {
             } label: {
                 Label("Ladechip", systemImage: "bolt.fill")
             }
+            groupRow("Platine", icon: "square.grid.3x3.square",
+                     max: monitor.snapshot?.boardMaxC, min: monitor.snapshot?.boardMinC,
+                     count: monitor.snapshot?.boardCount)
+            groupRow("Power-Chip", icon: "cpu.fill",
+                     max: monitor.snapshot?.pmuMaxC, min: monitor.snapshot?.pmuMinC,
+                     count: monitor.snapshot?.pmuCount)
             LabeledContent {
-                VStack(alignment: .trailing) {
-                    Text(Fmt.temp(monitor.snapshot?.hottestC)).monospacedDigit()
-                    if let n = monitor.snapshot?.hottestName {
-                        Text(n).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
+                Text(Fmt.temp(monitor.snapshot?.nandC)).monospacedDigit()
             } label: {
-                Label("Heißester Sensor", systemImage: "flame.fill")
+                Label("Speicher", systemImage: "internaldrive.fill")
             }
             LabeledContent {
                 Text(monitor.thermalStateText)

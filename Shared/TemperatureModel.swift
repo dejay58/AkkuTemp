@@ -18,6 +18,23 @@ struct TemperatureSnapshot: Codable, Equatable, Hashable {
     var batterySensorCount: Int
     /// Anzahl aller Temperatursensoren
     var temperatureSensorCount: Int
+
+    // Ab Version 1.3 (optional, damit ältere gespeicherte Werte lesbar bleiben)
+    /// Niedrigster / höchster Akkusensor (Wert + SMC-Key)
+    var batteryMinC: Double? = nil
+    var batteryMinKey: String? = nil
+    var batteryMaxC: Double? = nil
+    var batteryMaxKey: String? = nil
+    /// Platine: „PMU tdev“-Fühler (höchster / niedrigster Wert, Anzahl)
+    var boardMaxC: Double? = nil
+    var boardMinC: Double? = nil
+    var boardCount: Int? = nil
+    /// Power-Management-Chip: „PMU tdie“-Fühler (höchster / niedrigster Wert, Anzahl)
+    var pmuMaxC: Double? = nil
+    var pmuMinC: Double? = nil
+    var pmuCount: Int? = nil
+    /// Speicher: „NAND“-Fühler (höchster Wert)
+    var nandC: Double? = nil
 }
 
 enum SensorAnalysis {
@@ -41,7 +58,7 @@ enum SensorAnalysis {
         let real = temps.filter { !$0.name.lowercased().contains("tcal") && $0.value < 130 }
         let hottest = real.max { $0.value < $1.value }
 
-        return TemperatureSnapshot(
+        var snap = TemperatureSnapshot(
             date: date,
             batteryC: median(batteryValues),
             chargerC: charger,
@@ -50,6 +67,46 @@ enum SensorAnalysis {
             batterySensorCount: batteryValues.count,
             temperatureSensorCount: temps.count
         )
+
+        // Niedrigster und höchster einzelner Akkusensor (mit SMC-Key)
+        var batteryKeyed = keyed(temps.filter { $0.name.lowercased().contains("gas gauge") })
+        if batteryKeyed.isEmpty {
+            batteryKeyed = keyed(temps.filter { $0.name.lowercased().contains("batt") })
+        }
+        batteryKeyed = batteryKeyed.filter { (-20...80).contains($0.value) }
+        if let lo = batteryKeyed.min(by: { $0.value < $1.value }),
+           let hi = batteryKeyed.max(by: { $0.value < $1.value }) {
+            snap.batteryMinC = lo.value
+            snap.batteryMinKey = lo.key
+            snap.batteryMaxC = hi.value
+            snap.batteryMaxKey = hi.key
+        }
+
+        // Baugruppen
+        let board = keyed(real.filter { $0.name.lowercased().contains("tdev") }).map(\.value)
+        snap.boardMaxC = board.max()
+        snap.boardMinC = board.min()
+        snap.boardCount = board.count
+
+        let pmu = keyed(real.filter { $0.name.lowercased().contains("tdie") }).map(\.value)
+        snap.pmuMaxC = pmu.max()
+        snap.pmuMinC = pmu.min()
+        snap.pmuCount = pmu.count
+
+        snap.nandC = keyed(real.filter { $0.name.lowercased().contains("nand") }).map(\.value).max()
+
+        return snap
+    }
+
+    /// Ein Wert pro SMC-Key (iOS 27 veröffentlicht Keys doppelt), sortiert nach Key.
+    private static func keyed(_ readings: [HIDSensors.Reading]) -> [(key: String, value: Double)] {
+        var seen = Set<String>()
+        var result: [(key: String, value: Double)] = []
+        for r in readings {
+            let k = r.key.isEmpty ? "\(r.name)#\(r.index)" : r.key
+            if seen.insert(k).inserted { result.append((key: r.key.isEmpty ? r.name : r.key, value: r.value)) }
+        }
+        return result.sorted { $0.key < $1.key }
     }
 
     /// Liest die Sensoren jetzt aus. `nil`, wenn keine Sensoren verfügbar sind.
