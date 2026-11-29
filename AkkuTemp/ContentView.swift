@@ -10,6 +10,7 @@ struct ContentView: View {
     @ObservedObject private var location = LocationKeeper.shared
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
+    @State private var selectedDate: Date?
     @State private var showAllSensors = false
 
     var body: some View {
@@ -232,11 +233,11 @@ struct ContentView: View {
 
     // MARK: - Details
 
-    /// Zeile für eine Sensorgruppe: höchster Wert groß, Spanne klein darunter
-    private func groupRow(_ title: String, icon: String, max: Double?, min: Double?, count: Int?) -> some View {
+    /// Zeile für eine Sensorgruppe: Durchschnitt groß, Spanne (min – max) klein darunter
+    private func groupRow(_ title: String, icon: String, avg: Double?, max: Double?, min: Double?, count: Int?) -> some View {
         LabeledContent {
             VStack(alignment: .trailing) {
-                Text(Fmt.temp(max)).monospacedDigit()
+                Text(Fmt.temp(avg ?? max)).monospacedDigit()
                 if let min, let max, let count, count > 1 {
                     Text("\(count) Sensoren · \(Fmt.temp(min)) – \(Fmt.temp(max))")
                         .font(.caption2)
@@ -256,10 +257,22 @@ struct ContentView: View {
             } label: {
                 Label("Ladechip", systemImage: "bolt.fill")
             }
+            if let b = monitor.snapshot?.batteryBoardC {
+                LabeledContent {
+                    VStack(alignment: .trailing) {
+                        Text(Fmt.temp(b)).monospacedDigit()
+                        Text("TG0B").font(.caption2).foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Label("Akku-Elektronik", systemImage: "minus.plus.batteryblock")
+                }
+            }
             groupRow("Platine", icon: "square.grid.3x3.square",
+                     avg: monitor.snapshot?.boardAvgC,
                      max: monitor.snapshot?.boardMaxC, min: monitor.snapshot?.boardMinC,
                      count: monitor.snapshot?.boardCount)
             groupRow("Power-Chip", icon: "cpu.fill",
+                     avg: monitor.snapshot?.pmuAvgC,
                      max: monitor.snapshot?.pmuMaxC, min: monitor.snapshot?.pmuMinC,
                      count: monitor.snapshot?.pmuCount)
             LabeledContent {
@@ -277,7 +290,26 @@ struct ContentView: View {
             } label: {
                 Label("Akkustand", systemImage: "battery.75percent")
             }
+            LabeledContent {
+                VStack(alignment: .trailing) {
+                    Text(Fmt.signedWatts(monitor.power.watts))
+                        .monospacedDigit()
+                        .fontWeight(.semibold)
+                        .foregroundStyle(powerColor(monitor.power.watts))
+                    Text(monitor.power.detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+            } label: {
+                Label("Laden/Entladen", systemImage: "bolt.batteryblock.fill")
+            }
         }
+    }
+
+    private func powerColor(_ w: Double?) -> Color {
+        guard let w, abs(w) >= 0.05 else { return .secondary }
+        return w > 0 ? .green : .red
     }
 
     // MARK: - Anzeige außerhalb der App
@@ -345,6 +377,28 @@ struct ContentView: View {
         }
     }
 
+    /// Achsenbeschriftung: nur Uhrzeit (bei 7 Tagen der Wochentag, sonst wären die Zeiten mehrdeutig)
+    private var axisTimeFormat: Date.FormatStyle {
+        range == .week ? .dateTime.weekday(.abbreviated) : .dateTime.hour().minute()
+    }
+
+    /// Ablesezeile: Uhrzeit (bei 7 Tagen mit Wochentag)
+    private var pointTimeFormat: Date.FormatStyle {
+        range == .week ? .dateTime.weekday(.abbreviated).hour().minute() : .dateTime.hour().minute()
+    }
+
+    /// Messpunkt, der der gewählten Zeit am nächsten liegt (Punkte sind zeitlich sortiert)
+    private func nearestPoint(to date: Date?, in pts: [HistoryPoint]) -> HistoryPoint? {
+        guard let date, !pts.isEmpty else { return nil }
+        var lo = 0, hi = pts.count - 1
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if pts[mid].date < date { lo = mid + 1 } else { hi = mid }
+        }
+        let candidates = [pts[lo], pts[max(lo - 1, 0)]]
+        return candidates.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+    }
+
     private var historySection: some View {
         Section {
             Picker("Zeitraum", selection: $range) {
@@ -358,13 +412,64 @@ struct ContentView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                Chart(pts) { p in
-                    LineMark(x: .value("Zeit", p.date), y: .value("°C", p.batteryC))
-                        .interpolationMethod(.monotone)
-                        .foregroundStyle(.orange)
+                let selected = nearestPoint(to: selectedDate, in: pts)
+
+                // Ablesezeile: zeigt den Wert unter dem Finger
+                HStack(spacing: 6) {
+                    if let sel = selected {
+                        Text(sel.date, format: pointTimeFormat)
+                            .foregroundStyle(.secondary)
+                        Text(Fmt.temp(sel.batteryC))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Fmt.color(sel.batteryC))
+                    } else {
+                        Image(systemName: "hand.point.up.left")
+                            .foregroundStyle(.secondary)
+                        Text("Zum Ablesen über das Diagramm streichen")
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .font(.subheadline)
+                .monospacedDigit()
+                .frame(height: 22)
+
+                Chart {
+                    ForEach(pts) { p in
+                        LineMark(x: .value("Zeit", p.date), y: .value("°C", p.batteryC))
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(.orange)
+                    }
+                    if let sel = selected {
+                        RuleMark(x: .value("Auswahl", sel.date))
+                            .foregroundStyle(Color.gray.opacity(0.6))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        PointMark(x: .value("Zeit", sel.date), y: .value("°C", sel.batteryC))
+                            .foregroundStyle(.orange)
+                            .symbolSize(70)
+                    }
+                }
+                .chartXSelection(value: $selectedDate)
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: range == .hour ? 5 : 4)) { _ in
+                        AxisGridLine()
+                        AxisTick()
+                        AxisValueLabel(format: axisTimeFormat)
+                            .font(.caption)
+                            .foregroundStyle(Color.primary)
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks { _ in
+                        AxisGridLine()
+                        AxisValueLabel()
+                            .font(.caption)
+                            .foregroundStyle(Color.primary)
+                    }
                 }
                 .chartYAxisLabel("°C")
-                .frame(height: 180)
+                .frame(height: 200)
+                .onChange(of: range) { _, _ in selectedDate = nil }
 
                 let values = pts.map(\.batteryC)
                 HStack {

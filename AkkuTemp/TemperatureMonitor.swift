@@ -18,6 +18,8 @@ final class TemperatureMonitor: ObservableObject {
     @Published private(set) var history: [HistoryPoint] = []
     @Published private(set) var cycles: CycleInfo? = SharedStore.loadCycles()
     @Published private(set) var liveActivityActive = false
+    @Published private(set) var power = PowerReading(watts: nil, kind: .pending, detail: "wird ermittelt …")
+    private var levelRate = LevelRateEstimator()
     @Published var lastError: String?
 
     // MARK: Einstellungen
@@ -132,6 +134,7 @@ final class TemperatureMonitor: ObservableObject {
         batteryLevel = device.batteryLevel
         batteryState = device.batteryState
         thermalState = ProcessInfo.processInfo.thermalState
+        levelRate.add(level: batteryLevel, charging: batteryState == .charging || batteryState == .full)
 
         guard let result = SensorAnalysis.readNow() else {
             sensorsAvailable = false
@@ -139,6 +142,8 @@ final class TemperatureMonitor: ObservableObject {
         }
         sensorsAvailable = result.snapshot.batteryC != nil || result.snapshot.temperatureSensorCount > 0
         snapshot = result.snapshot
+        power = PowerMeter.reading(snapshot: result.snapshot, state: batteryState,
+                                   estimator: levelRate, cycles: cycles)
         if isForeground { readings = result.readings }
 
         if HistoryStore.shared.add(result.snapshot) {

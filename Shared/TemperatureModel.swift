@@ -35,6 +35,20 @@ struct TemperatureSnapshot: Codable, Equatable, Hashable {
     var pmuCount: Int? = nil
     /// Speicher: „NAND“-Fühler (höchster Wert)
     var nandC: Double? = nil
+    // Ab Version 1.4
+    /// Akku-Elektronik (Schutzplatine/Messchip, SMC-Key TG0B) – wird beim Laden deutlich wärmer
+    /// als die Zellen und fließt deshalb nicht in die Akkutemperatur ein.
+    var batteryBoardC: Double? = nil
+    // Ab Version 1.4
+    /// Durchschnitt der Platinen- bzw. Power-Chip-Fühler
+    var boardAvgC: Double? = nil
+    var pmuAvgC: Double? = nil
+    /// Ladestrom in den Akku (A, „Charger IQ0B“) – zeigt beim Entladen 0
+    var batteryCurrentA: Double? = nil
+    /// Akkuspannung (V, „Charger VQ0l“ bzw. „PMU VP0u“)
+    var batteryVoltageV: Double? = nil
+    /// Leistung vom Netzteil (W, „Charger VQ0u“ × „Charger IQ0u“)
+    var chargerInputW: Double? = nil
 }
 
 enum SensorAnalysis {
@@ -45,12 +59,18 @@ enum SensorAnalysis {
 
         // 1) Bevorzugt: die "gas gauge battery"-Sensoren (Akku-Messchip). iOS 27 veröffentlicht
         //    jeden Key doppelt, daher pro Key nur einen Wert nehmen.
-        var batteryValues = dedupe(temps.filter { $0.name.lowercased().contains("gas gauge") })
+        //    TG0B misst sehr wahrscheinlich die Akku-Elektronik (beim Laden bis zu 13 °C wärmer)
+        //    und wird separat angezeigt – sofern noch andere Akkusensoren übrig bleiben.
+        let gauge = temps.filter { $0.name.lowercased().contains("gas gauge") }
+        let cellGauge = gauge.filter { $0.key != boardKey }
+        let batterySource = cellGauge.isEmpty ? gauge : cellGauge
+        var batteryValues = dedupe(batterySource)
         // 2) Fallback für andere Modelle: alles, was "batt" im Namen trägt
         if batteryValues.isEmpty {
             batteryValues = dedupe(temps.filter { $0.name.lowercased().contains("batt") })
         }
         batteryValues = batteryValues.filter { (-20...80).contains($0) }
+        let batteryBoard = cellGauge.isEmpty ? nil : gauge.first { $0.key == boardKey }?.value
 
         let charger = temps.first { $0.key == "TQ0j" }?.value
 
@@ -68,8 +88,10 @@ enum SensorAnalysis {
             temperatureSensorCount: temps.count
         )
 
-        // Niedrigster und höchster einzelner Akkusensor (mit SMC-Key)
-        var batteryKeyed = keyed(temps.filter { $0.name.lowercased().contains("gas gauge") })
+        snap.batteryBoardC = batteryBoard
+
+        // Niedrigster und höchster einzelner Akkusensor (mit SMC-Key, ohne Akku-Elektronik)
+        var batteryKeyed = keyed(batterySource)
         if batteryKeyed.isEmpty {
             batteryKeyed = keyed(temps.filter { $0.name.lowercased().contains("batt") })
         }
@@ -87,13 +109,27 @@ enum SensorAnalysis {
         snap.boardMaxC = board.max()
         snap.boardMinC = board.min()
         snap.boardCount = board.count
+        snap.boardAvgC = average(board)
 
         let pmu = keyed(real.filter { $0.name.lowercased().contains("tdie") }).map(\.value)
         snap.pmuMaxC = pmu.max()
         snap.pmuMinC = pmu.min()
         snap.pmuCount = pmu.count
+        snap.pmuAvgC = average(pmu)
 
         snap.nandC = keyed(real.filter { $0.name.lowercased().contains("nand") }).map(\.value).max()
+
+        // Strom / Spannung (Usage-Page 0xff08): Werte pro Key mitteln (iOS 27 doppelt sie)
+        func power(_ key: String) -> Double? {
+            average(readings.filter { !$0.isTemperature && $0.key == key }.map(\.value))
+        }
+        snap.batteryCurrentA = power("IQ0B")
+        snap.batteryVoltageV = power("VQ0l") ?? power("VP0u")
+        if let v = power("VQ0u"), let i = power("IQ0u"), v > 0.5 {
+            snap.chargerInputW = v * i
+        } else if let v = power("VQ1u"), let i = power("IQ1u"), v > 0.5 {
+            snap.chargerInputW = v * i   // kabellos (MagSafe/Qi)
+        }
 
         return snap
     }
@@ -108,6 +144,9 @@ enum SensorAnalysis {
         }
         return result.sorted { $0.key < $1.key }
     }
+
+    /// SMC-Key der Akku-Elektronik
+    static let boardKey = "TG0B"
 
     /// Liest die Sensoren jetzt aus. `nil`, wenn keine Sensoren verfügbar sind.
     static func readNow() -> (snapshot: TemperatureSnapshot, readings: [HIDSensors.Reading])? {
@@ -125,6 +164,10 @@ enum SensorAnalysis {
             else if byKey[r.key] == nil { byKey[r.key] = r.value }
         }
         return Array(byKey.values) + unkeyed
+    }
+
+    static func average(_ values: [Double]) -> Double? {
+        values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
 
     static func median(_ values: [Double]) -> Double? {
@@ -168,6 +211,18 @@ struct LabeledOption<V: Hashable>: Hashable, Identifiable {
 // MARK: - Formatierung & Farben
 
 enum Fmt {
+    /// Leistung, z. B. "18,4 W"
+    static func watts(_ w: Double) -> String {
+        w.formatted(.number.precision(.fractionLength(1))) + " W"
+    }
+
+    /// Leistung mit Vorzeichen, z. B. "+18,4 W" / "−2,1 W"
+    static func signedWatts(_ w: Double?) -> String {
+        guard let w else { return "–" }
+        if abs(w) < 0.05 { return watts(0) }
+        return (w > 0 ? "+" : "−") + watts(abs(w))
+    }
+
     static func temp(_ c: Double?, decimals: Int = 1) -> String {
         guard let c else { return "–" }
         return c.formatted(.number.precision(.fractionLength(decimals))) + " °C"
