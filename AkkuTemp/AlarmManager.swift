@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import UserNotifications
 import AudioToolbox
+import UIKit
 
 /// Temperatur-Alarm mit oberer und unterer Schwelle.
 /// Meldet sich akustisch und optisch über:
@@ -48,10 +49,22 @@ final class AlarmManager: ObservableObject {
     @Published private(set) var acknowledged = false
     @Published private(set) var lastAlarmTemp: Double?
     @Published private(set) var permissionDenied = false
+    /// iOS-Einstellung „Töne“ für AkkuTemp ist aus
+    @Published private(set) var notificationSoundOff = false
+    /// Diagnose: letzte Prüfung (und ob die App dabei im Hintergrund lief)
+    @Published private(set) var lastCheck: Date?
+    @Published private(set) var lastCheckInBackground = false
+    @Published private(set) var lastFiredAt: Date?
+    @Published private(set) var lastDeliveryError: String?
+    /// Countdown für den verzögerten Probealarm
+    @Published private(set) var delayedTestAt: Date?
     private var lastFired: Date = .distantPast
+    private var deliveredIDs: [String] = []
 
     /// Wird von der Live-Aktivität abgeholt, um beim nächsten Update einen Alarm anzuzeigen
     private(set) var pendingActivityAlert: (title: String, body: String)?
+
+    static let soundFile = "alarm.wav"
 
     private init() {}
 
@@ -59,11 +72,17 @@ final class AlarmManager: ObservableObject {
         UserDefaults.standard.object(forKey: key) as? Double ?? d
     }
 
+    private var appIsActive: Bool {
+        UIApplication.shared.applicationState == .active
+    }
+
     // MARK: Auswertung
 
     /// Wird bei jeder Messung aufgerufen.
     func evaluate(_ c: Double?, isForeground: Bool) {
         guard enabled, let c else { return }
+        lastCheck = Date()
+        lastCheckInBackground = !isForeground
 
         var newLevel = level
         switch level {
@@ -81,6 +100,7 @@ final class AlarmManager: ObservableObject {
             level = newLevel
             acknowledged = false
             if newLevel == .normal {
+                AlarmSound.shared.stop()
                 if notifyOnRecovery { notifyRecovery(c, from: old) }
             } else {
                 fire(c, isForeground: isForeground)
@@ -97,24 +117,40 @@ final class AlarmManager: ObservableObject {
 
     func acknowledge() {
         acknowledged = true
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["akkutemp.alarm"])
+        AlarmSound.shared.stop()
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: deliveredIDs)
+        deliveredIDs.removeAll()
     }
 
     func reset() {
         level = .normal
         acknowledged = false
         pendingActivityAlert = nil
+        AlarmSound.shared.stop()
     }
 
-    /// Probealarm zum Testen von Ton und Darstellung
+    /// Probealarm – nimmt exakt denselben Weg wie ein echter Alarm
     func test(current c: Double?) {
         requestPermission()
         let t = c ?? highThreshold
-        sendNotification(title: "🔔 Probealarm",
-                         body: "So meldet sich AkkuTemp bei einem Alarm. Aktuell: \(Fmt.temp(t))",
-                         id: "akkutemp.test")
-        pendingActivityAlert = ("Probealarm", "Akku \(Fmt.temp(t))")
-        playLocalAlert()
+        deliver(title: "🔔 Probealarm: \(Fmt.temp(t))",
+                body: "So meldet sich AkkuTemp bei einem Alarm.",
+                isForeground: appIsActive)
+    }
+
+    /// Probealarm mit Verzögerung: App schließen oder Bildschirm sperren und abwarten.
+    /// Prüft so den Weg im Hintergrund (Hintergrund-Modus, Mitteilung, Ton).
+    func testDelayed(seconds: Int = 15, current c: Double?) {
+        requestPermission()
+        let t = c ?? highThreshold
+        delayedTestAt = Date().addingTimeInterval(Double(seconds))
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+            self.delayedTestAt = nil
+            self.deliver(title: "🔔 Probealarm (verzögert): \(Fmt.temp(t))",
+                         body: "Hintergrund-Alarm funktioniert.",
+                         isForeground: self.appIsActive)
+        }
     }
 
     func takeActivityAlert() -> (title: String, body: String)? {
@@ -130,49 +166,74 @@ final class AlarmManager: ObservableObject {
         let title: String
         let body: String
         if level == .high {
-            title = "🔥 Akku zu heiß: \(Fmt.temp(c))"
+            title = "🔥 ALARM – Akku zu heiß: \(Fmt.temp(c))"
             body = "Obere Alarmschwelle \(Fmt.temp(highThreshold)) erreicht. Gerät abkühlen lassen, ggf. Laden unterbrechen."
         } else {
-            title = "🥶 Akku zu kalt: \(Fmt.temp(c))"
+            title = "🥶 ALARM – Akku zu kalt: \(Fmt.temp(c))"
             body = "Untere Alarmschwelle \(Fmt.temp(lowThreshold)) erreicht. Gerät aufwärmen, nicht laden."
         }
-        sendNotification(title: title, body: body, id: "akkutemp.alarm")
+        deliver(title: title, body: body, isForeground: isForeground)
+    }
+
+    /// Gemeinsamer Weg für echten Alarm und Probealarm:
+    /// Mitteilung (mit Alarmton) + Alarmton über die App (auch im Lautlos-Modus) + Vibration + Live-Aktivität
+    private func deliver(title: String, body: String, isForeground: Bool) {
+        lastFiredAt = Date()
+        // In der App spielt der eigene Player – dann die Mitteilung ohne Ton (sonst doppelt)
+        sendAlarmNotification(title: title, body: body, withSound: soundEnabled && !isForeground)
         pendingActivityAlert = (title, body)
-        if isForeground { playLocalAlert() }
+        if soundEnabled { AlarmSound.shared.play(plays: 2) }
+        AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
     }
 
     private func notifyRecovery(_ c: Double, from old: Level) {
         let what = old == .high ? "abgekühlt" : "wieder aufgewärmt"
-        sendNotification(title: "✅ Akkutemperatur wieder normal",
-                         body: "Der Akku hat sich \(what): \(Fmt.temp(c)).",
-                         id: "akkutemp.alarm",
-                         silent: true)
-    }
-
-    private func playLocalAlert() {
-        if soundEnabled {
-            AudioServicesPlayAlertSound(SystemSoundID(1005)) // Alarm-Ton
-        }
-        AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
+        let content = UNMutableNotificationContent()
+        content.title = "✅ Akkutemperatur wieder normal"
+        content.body = "Der Akku hat sich \(what): \(Fmt.temp(c))."
+        content.interruptionLevel = .passive
+        content.threadIdentifier = "akkutemp.recovery"
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "akkutemp.recovery", content: content, trigger: nil))
     }
 
     // MARK: Mitteilungen
 
     func requestPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            Task { @MainActor in self.permissionDenied = !granted }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+            Task { @MainActor in self.refreshNotificationSettings() }
         }
     }
 
-    private func sendNotification(title: String, body: String, id: String, silent: Bool = false) {
+    /// Liest die iOS-Mitteilungseinstellungen für AkkuTemp (für Warnhinweise in der App)
+    func refreshNotificationSettings() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let denied = settings.authorizationStatus == .denied
+            let soundOff = settings.authorizationStatus == .authorized && settings.soundSetting == .disabled
+            Task { @MainActor in
+                self.permissionDenied = denied
+                self.notificationSoundOff = soundOff
+            }
+        }
+    }
+
+    private func sendAlarmNotification(title: String, body: String, withSound: Bool) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        if soundEnabled && !silent { content.sound = .default }
-        content.interruptionLevel = silent ? .passive : .active
+        if withSound {
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(Self.soundFile))
+        }
+        content.interruptionLevel = .active
         content.threadIdentifier = "akkutemp.alarm"
-        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        // Jede Alarm-Mitteilung bekommt eine eigene Kennung, damit iOS sie immer neu (mit Ton) zeigt
+        let id = "akkutemp.alarm.\(UUID().uuidString)"
+        deliveredIDs.append(id)
+        if deliveredIDs.count > 20 { deliveredIDs.removeFirst(deliveredIDs.count - 20) }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
+            let msg = error?.localizedDescription
+            Task { @MainActor in self.lastDeliveryError = msg }
+        }
     }
 
     // MARK: Anzeige

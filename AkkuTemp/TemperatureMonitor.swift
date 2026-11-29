@@ -100,6 +100,7 @@ final class TemperatureMonitor: ObservableObject {
             if autoLiveActivity, !LiveActivityManager.shared.isActive { startLiveActivity() }
             liveActivityActive = LiveActivityManager.shared.isActive
             UpdateChecker.shared.checkIfDue()
+            AlarmManager.shared.refreshNotificationSettings()
         case .background:
             isForeground = false
             // Beim Verlassen der App sofort Widget mit dem neuesten Wert versorgen

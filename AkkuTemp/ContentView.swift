@@ -28,6 +28,7 @@ struct ContentView: View {
                 aboutSection
             }
             .listStyle(.insetGrouped)
+            .onAppear { alarm.refreshNotificationSettings() }
             .navigationTitle("AkkuTemp")
             .refreshable { monitor.tick() }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item, .data, .text]) { result in
@@ -137,6 +138,43 @@ struct ContentView: View {
                 } label: {
                     Label("Probealarm auslösen", systemImage: "bell.and.waves.left.and.right")
                 }
+                Button {
+                    alarm.testDelayed(seconds: 15, current: monitor.snapshot?.batteryC)
+                } label: {
+                    if let at = alarm.delayedTestAt {
+                        Label {
+                            Text("Probealarm in \(Text(timerInterval: Date()...at, countsDown: true)) – jetzt App schließen oder sperren")
+                        } icon: {
+                            Image(systemName: "timer")
+                        }
+                    } else {
+                        Label("Probealarm in 15 Sek. (zum Test im Hintergrund)", systemImage: "timer")
+                    }
+                }
+                .disabled(alarm.delayedTestAt != nil)
+                if let last = alarm.lastCheck {
+                    LabeledContent {
+                        Text(last, format: .dateTime.hour().minute().second())
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        Label(alarm.lastCheckInBackground ? "Letzte Prüfung (Hintergrund)" : "Letzte Prüfung",
+                              systemImage: "checkmark.shield")
+                    }
+                }
+                if let err = alarm.lastDeliveryError {
+                    Label("Mitteilung fehlgeschlagen: \(err)", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                if alarm.notificationSoundOff {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    } label: {
+                        Label("Töne für AkkuTemp-Mitteilungen sind aus – in Einstellungen › Mitteilungen einschalten",
+                              systemImage: "speaker.slash.fill")
+                            .foregroundStyle(.orange)
+                    }
+                }
                 if alarm.permissionDenied {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -158,7 +196,7 @@ struct ContentView: View {
         } header: {
             Text("Alarm")
         } footer: {
-            Text("Bei Über- oder Unterschreiten gibt es eine Mitteilung mit Ton, die Live-Aktivität klappt mit Ton auf und färbt sich rot bzw. blau. In der App ertönt zusätzlich ein Alarmton mit Vibration. Der Alarm endet automatisch, wenn die Temperatur wieder \(Fmt.temp(alarm.hysteresis, decimals: 0)) innerhalb der Grenzen liegt. Hinweis: Lautlos-Modus und Fokus können den Ton unterdrücken.")
+            Text("Bei Über- oder Unterschreiten gibt es eine Mitteilung mit Alarmton, AkkuTemp spielt den Alarmton zusätzlich selbst ab (auch im Lautlos-Modus, mit der Medienlautstärke) und vibriert, die Live-Aktivität färbt sich rot bzw. blau. Der Alarm wiederholt sich bis zum Quittieren und endet automatisch, wenn die Temperatur wieder \(Fmt.temp(alarm.hysteresis, decimals: 0)) innerhalb der Grenzen liegt. Bei geschlossener App muss der Hintergrund-Modus an sein. Im Lautlos-Modus ist die Mitteilung selbst stumm (iOS-Regel) – der Ton der App klingt trotzdem.")
         }
     }
 
