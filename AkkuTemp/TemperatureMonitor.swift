@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import WidgetKit
+import UserNotifications
 
 /// Zentrale Messlogik der App: liest die Sensoren periodisch, führt den Verlauf,
 /// aktualisiert Widget (über den gemeinsamen Speicher) und Live-Aktivität.
@@ -33,6 +34,16 @@ final class TemperatureMonitor: ObservableObject {
     @Published var autoLiveActivity: Bool = UserDefaults.standard.bool(forKey: "autoLiveActivity") {
         didSet { UserDefaults.standard.set(autoLiveActivity, forKey: "autoLiveActivity") }
     }
+    /// Mitteilung kurz bevor iOS die Live-Aktivität nach 8 Stunden beendet
+    @Published var islandReminder: Bool = UserDefaults.standard.object(forKey: "islandReminder") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(islandReminder, forKey: "islandReminder") }
+    }
+    /// Ab diesem Alter wird die Live-Aktivität beim Öffnen der App frisch gestartet
+    static let islandRefreshAge: TimeInterval = 4 * 3600
+    /// Ab diesem Alter wird an das Verlängern erinnert (iOS-Grenze: 8 Stunden)
+    static let islandReminderAge: TimeInterval = 7.5 * 3600
+    private var remindedForStart: Date?
+    private var islandRestartRunning = false
     /// Messintervall im Hintergrund (Sekunden) – bestimmt, wie oft Live-Aktivität,
     /// Widget und Alarm bei geschlossener App aktualisiert werden.
     @Published var backgroundInterval: Double = UserDefaults.standard.object(forKey: "bgInterval") as? Double ?? 30 {
@@ -97,7 +108,7 @@ final class TemperatureMonitor: ObservableObject {
             isForeground = true
             tick()
             reschedule()
-            if autoLiveActivity, !LiveActivityManager.shared.isActive { startLiveActivity() }
+            if autoLiveActivity { ensureFreshLiveActivity(startIfMissing: true) }
             liveActivityActive = LiveActivityManager.shared.isActive
             UpdateChecker.shared.checkIfDue()
             AlarmManager.shared.refreshNotificationSettings()
@@ -152,6 +163,12 @@ final class TemperatureMonitor: ObservableObject {
         }
         AlarmManager.shared.evaluate(result.snapshot.batteryC, isForeground: isForeground)
         publish(result.snapshot)
+        if isForeground {
+            // Bleibt die App lange offen: laufende Anzeige rechtzeitig erneuern (kein Neustart-Versuch, falls aus)
+            if autoLiveActivity { ensureFreshLiveActivity(startIfMissing: false) }
+        } else {
+            checkIslandExpiry()
+        }
         if !isForeground { UpdateChecker.shared.checkIfDue(minInterval: 6 * 3600) }
     }
 
@@ -191,6 +208,48 @@ final class TemperatureMonitor: ObservableObject {
             lastError = "Live-Aktivität konnte nicht gestartet werden: \(error.localizedDescription)"
         }
         liveActivityActive = LiveActivityManager.shared.isActive
+    }
+
+    /// Live-Aktivität starten, falls keine läuft – oder frisch starten, wenn sie älter als 4 Std. ist.
+    /// (Funktioniert nur, solange die App im Vordergrund ist – iOS-Regel.)
+    func ensureFreshLiveActivity(startIfMissing: Bool) {
+        guard !islandRestartRunning else { return }
+        let manager = LiveActivityManager.shared
+        if !manager.isActive {
+            if startIfMissing { startLiveActivity() }
+            return
+        }
+        guard let started = manager.startedAt,
+              Date().timeIntervalSince(started) > Self.islandRefreshAge,
+              let s = snapshot,
+              manager.isEnabledInSettings else { return }
+        islandRestartRunning = true
+        Task {
+            do {
+                try await manager.restart(with: s)
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["akkutemp.island"])
+            } catch {
+                lastError = "Live-Aktivität konnte nicht neu gestartet werden: \(error.localizedDescription)"
+            }
+            liveActivityActive = manager.isActive
+            islandRestartRunning = false
+        }
+    }
+
+    /// Im Hintergrund: kurz vor Ablauf der 8 Stunden eine stille Mitteilung schicken.
+    /// Antippen öffnet die App – die startet die Anzeige dann frisch.
+    private func checkIslandExpiry() {
+        guard islandReminder, let started = LiveActivityManager.shared.startedAt,
+              Date().timeIntervalSince(started) > Self.islandReminderAge,
+              remindedForStart != started else { return }
+        remindedForStart = started
+        let content = UNMutableNotificationContent()
+        content.title = "Dynamic Island endet bald"
+        content.body = "iOS beendet die Temperaturanzeige nach 8 Stunden. Tippe hier, um sie zu verlängern."
+        content.interruptionLevel = .passive
+        content.threadIdentifier = "akkutemp.island"
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "akkutemp.island", content: content, trigger: nil))
     }
 
     func stopLiveActivity() {

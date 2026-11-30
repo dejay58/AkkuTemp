@@ -84,6 +84,28 @@ final class LiveActivityManager {
         }
     }
 
+    /// Startzeit der laufenden Live-Aktivität (iOS beendet sie 8 Stunden danach)
+    var startedAt: Date? {
+        refresh()
+        return activity?.attributes.startedAt
+    }
+
+    /// Startet die Live-Aktivität frisch (neue 8 Stunden). Erst die neue anlegen, dann die alte
+    /// beenden – schlägt der Start fehl, bleibt die alte erhalten.
+    func restart(with snapshot: TemperatureSnapshot) async throws {
+        let old = Activity<TempActivityAttributes>.activities
+        let state = Self.state(from: snapshot)
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(15 * 60))
+        let new = try Activity.request(attributes: TempActivityAttributes(startedAt: Date()),
+                                       content: content,
+                                       pushType: nil)
+        for a in old where a.id != new.id {
+            await a.end(nil, dismissalPolicy: .immediate)
+        }
+        activity = new
+        lastPushed = state
+    }
+
     func stop() async {
         for a in Activity<TempActivityAttributes>.activities {
             await a.end(nil, dismissalPolicy: .immediate)

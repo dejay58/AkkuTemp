@@ -1,6 +1,7 @@
 import Foundation
 import AppIntents
 import WidgetKit
+import UserNotifications
 
 /// Kurzbefehle-/Siri-Aktion: liest die Akkutemperatur, aktualisiert Widget und Live-Aktivität
 /// und gibt den Wert zurück. Lässt sich in der Kurzbefehle-App auch zeitgesteuert automatisieren.
@@ -30,6 +31,35 @@ struct GetBatteryTemperatureIntent: AppIntent {
     }
 }
 
+/// Kurzbefehle-Aktion: startet die Live-Aktivität (Dynamic Island) frisch, damit sie weitere
+/// 8 Stunden läuft. Als LiveActivityIntent darf sie das auch, ohne die App zu öffnen –
+/// ideal für eine Automation alle 6 Stunden.
+struct RestartLiveActivityIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Dynamic Island auffrischen"
+    static let description: IntentDescription? = IntentDescription("Startet die Temperaturanzeige in der Dynamic Island neu, damit sie weitere 8 Stunden läuft. Für eine Automation alle 6 Stunden (0, 6, 12, 18 Uhr).")
+    static let openAppWhenRun: Bool = false
+
+    struct ActivitiesDisabledError: Error, CustomLocalizedStringResourceConvertible {
+        var localizedStringResource: LocalizedStringResource {
+            "Live-Aktivitäten sind für AkkuTemp deaktiviert (Einstellungen › AkkuTemp › Live-Aktivitäten)."
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard let result = SensorAnalysis.readNow() else {
+            throw GetBatteryTemperatureIntent.NoSensorError()
+        }
+        guard LiveActivityManager.shared.isEnabledInSettings else { throw ActivitiesDisabledError() }
+        SharedStore.saveSnapshot(result.snapshot)
+        HistoryStore.shared.add(result.snapshot)
+        try await LiveActivityManager.shared.restart(with: result.snapshot)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["akkutemp.island"])
+        WidgetCenter.shared.reloadAllTimelines()
+        return .result()
+    }
+}
+
 struct AkkuTempShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -41,6 +71,15 @@ struct AkkuTempShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Akkutemperatur",
             systemImageName: "thermometer.medium"
+        )
+        AppShortcut(
+            intent: RestartLiveActivityIntent(),
+            phrases: [
+                "Dynamic Island auffrischen in \(.applicationName)",
+                "\(.applicationName) Anzeige neu starten"
+            ],
+            shortTitle: "Island auffrischen",
+            systemImageName: "capsule.fill"
         )
     }
 }

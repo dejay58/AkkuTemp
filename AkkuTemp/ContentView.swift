@@ -234,25 +234,6 @@ struct ContentView: View {
                     .tint(Gradient(colors: [.cyan, .green, .green, .yellow, .orange, .red]))
                 }
 
-                if let s = monitor.snapshot, let lo = s.batteryMinC, let hi = s.batteryMaxC, s.batterySensorCount > 1 {
-                    HStack {
-                        Label {
-                            Text("Min \(Fmt.temp(lo))").monospacedDigit()
-                            + Text(s.batteryMinKey.map { " · \($0)" } ?? "").foregroundColor(.secondary)
-                        } icon: {
-                            Image(systemName: "arrow.down").foregroundStyle(.cyan)
-                        }
-                        Spacer()
-                        Label {
-                            Text("Max \(Fmt.temp(hi))").monospacedDigit()
-                            + Text(s.batteryMaxKey.map { " · \($0)" } ?? "").foregroundColor(.secondary)
-                        } icon: {
-                            Image(systemName: "arrow.up").foregroundStyle(.orange)
-                        }
-                    }
-                    .font(.caption)
-                }
-
                 if let s = monitor.snapshot {
                     Text("Akkutemperatur · Median aus \(s.batterySensorCount) Akkusensor\(s.batterySensorCount == 1 ? "" : "en")")
                         .font(.caption)
@@ -361,7 +342,10 @@ struct ContentView: View {
                 Label("Live-Aktivität (Dynamic Island)", systemImage: "capsule.fill")
             }
             Toggle(isOn: $monitor.autoLiveActivity) {
-                Label("Beim Öffnen automatisch starten", systemImage: "arrow.clockwise")
+                Label("Automatisch starten & erneuern", systemImage: "arrow.clockwise")
+            }
+            Toggle(isOn: $monitor.islandReminder) {
+                Label("Erinnern, bevor die Anzeige endet", systemImage: "bell.badge")
             }
             Toggle(isOn: $monitor.backgroundMode) {
                 Label("Hintergrund-Modus", systemImage: "moon.zzz.fill")
@@ -396,7 +380,7 @@ struct ContentView: View {
             Text("Neben der Uhr anzeigen")
         } footer: {
             Text("""
-            Die Live-Aktivität zeigt die Temperatur in der Dynamic Island direkt neben der Uhr und auf dem Sperrbildschirm. iOS beendet sie nach spätestens 8 Stunden – dann einfach die App kurz öffnen.
+            Die Live-Aktivität zeigt die Temperatur in der Dynamic Island direkt neben der Uhr und auf dem Sperrbildschirm. iOS beendet sie nach spätestens 8 Stunden. „Automatisch starten & erneuern“: Beim Öffnen der App startet AkkuTemp die Anzeige neu, sobald sie älter als 4 Stunden ist. Kurz vor Ablauf kommt eine stille Erinnerung – antippen genügt. Rund um die Uhr ohne Zutun: Kurzbefehle › Automation › Tageszeit (0, 6, 12 und 18 Uhr) › Aktion „Dynamic Island auffrischen“ (AkkuTemp).
 
             Hintergrund-Modus: Hält die App über den Standortdienst (gröbste Stufe, ca. 3 km) aktiv, damit Live-Aktivität, Widget und Alarm auch bei geschlossener App im gewählten Intervall aktualisiert werden. Der Standort wird nicht gespeichert oder verschickt. Der Standort ist nötig, weil iOS Live-Aktivitäts-Updates von reinen Audio-Hintergrund-Apps blockiert. Ohne Standortfreigabe hält stille Audiowiedergabe die App aktiv – Alarm und Widget funktionieren dann, die Dynamic Island aber nicht. Kürzere Intervalle verbrauchen etwas mehr Akku (die Live-Aktivität ändert sich nur, wenn sich die Temperatur um mind. 0,1 °C ändert).
 
