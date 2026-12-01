@@ -8,6 +8,7 @@ struct ContentView: View {
     @EnvironmentObject private var alarm: AlarmManager
     @EnvironmentObject private var updater: UpdateChecker
     @ObservedObject private var location = LocationKeeper.shared
+    @ObservedObject private var fullCharge = FullChargeTracker.shared
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
     @State private var selectedDate: Date?
@@ -22,13 +23,17 @@ struct ContentView: View {
                 historySection
                 alarmSection
                 displaySection
+                fullChargeSection
                 cyclesSection
                 sensorsSection
                 updateSection
                 aboutSection
             }
             .listStyle(.insetGrouped)
-            .onAppear { alarm.refreshNotificationSettings() }
+            .onAppear {
+                alarm.refreshNotificationSettings()
+                alarm.refreshRinger()
+            }
             .navigationTitle("AkkuTemp")
             .refreshable { monitor.tick() }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item, .data, .text]) { result in
@@ -162,6 +167,15 @@ struct ContentView: View {
                               systemImage: "checkmark.shield")
                     }
                 }
+                LabeledContent {
+                    switch alarm.ringerSilent {
+                    case .some(true): Text("an – Alarm nur 1×").foregroundStyle(.orange)
+                    case .some(false): Text("aus – Alarm wiederholt").foregroundStyle(.secondary)
+                    case .none: Text("nicht erkennbar").foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Label("Lautlos-Modus", systemImage: alarm.ringerSilent == true ? "bell.slash.fill" : "bell.fill")
+                }
                 if let err = alarm.lastDeliveryError {
                     Label("Mitteilung fehlgeschlagen: \(err)", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
@@ -196,7 +210,7 @@ struct ContentView: View {
         } header: {
             Text("Alarm")
         } footer: {
-            Text("Bei Über- oder Unterschreiten gibt es eine Mitteilung mit Alarmton, AkkuTemp spielt den Alarmton zusätzlich selbst ab (auch im Lautlos-Modus, mit der Medienlautstärke) und vibriert, die Live-Aktivität färbt sich rot bzw. blau. Der Alarm wiederholt sich bis zum Quittieren und endet automatisch, wenn die Temperatur wieder \(Fmt.temp(alarm.hysteresis, decimals: 0)) innerhalb der Grenzen liegt. Bei geschlossener App muss der Hintergrund-Modus an sein. Im Lautlos-Modus ist die Mitteilung selbst stumm (iOS-Regel) – der Ton der App klingt trotzdem.")
+            Text("Bei Über- oder Unterschreiten gibt es eine Mitteilung mit Alarmton, AkkuTemp spielt den Alarmton zusätzlich selbst ab (auch im Lautlos-Modus, mit der Medienlautstärke) und vibriert, die Live-Aktivität färbt sich rot bzw. blau. Der Alarm wiederholt sich bis zum Quittieren – im Lautlos-Modus meldet er sich dagegen nur ein einziges Mal (Ton 1×, keine Wiederholung) – und endet automatisch, wenn die Temperatur wieder \(Fmt.temp(alarm.hysteresis, decimals: 0)) innerhalb der Grenzen liegt. Bei geschlossener App muss der Hintergrund-Modus an sein. Im Lautlos-Modus ist die Mitteilung selbst stumm (iOS-Regel) – der Ton der App klingt trotzdem.")
         }
     }
 
@@ -512,6 +526,41 @@ struct ContentView: View {
                 Button("Verlauf löschen", role: .destructive) { monitor.clearHistory() }
                     .font(.footnote)
             }
+        }
+    }
+
+    // MARK: - Volladungen (100 %)
+
+    private var fullChargeSection: some View {
+        Section {
+            LabeledContent {
+                Text("\(fullCharge.count)×").monospacedDigit().fontWeight(.semibold)
+            } label: {
+                Label("Auf 100 % geladen", systemImage: "battery.100percent.bolt")
+            }
+            LabeledContent {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("\(fullCharge.minutesAtFull) Min.").monospacedDigit().fontWeight(.semibold)
+                    if fullCharge.minutesAtFull >= 60 {
+                        Text(FullChargeTracker.durationText(minutes: fullCharge.minutesAtFull))
+                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+            } label: {
+                Label("Zeit bei 100 %", systemImage: "clock.badge.checkmark")
+            }
+            if let at = fullCharge.currentFullSince {
+                LabeledContent {
+                    Text("seit \(at.formatted(date: .omitted, time: .shortened))")
+                        .monospacedDigit().foregroundStyle(.green)
+                } label: {
+                    Label("Gerade bei 100 %", systemImage: "bolt.fill")
+                }
+            }
+        } header: {
+            Text("Volladungen")
+        } footer: {
+            Text("Zählt fortlaufend seit \(fullCharge.since.formatted(date: .abbreviated, time: .omitted)) – ohne Zurücksetzen. Erfasst wird, solange AkkuTemp läuft (bei geschlossener App mit Hintergrund-Modus). Bleibt bei Updates erhalten, nur beim Löschen der App gehen die Werte verloren.")
         }
     }
 

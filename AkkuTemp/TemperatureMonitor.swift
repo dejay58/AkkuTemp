@@ -147,6 +147,7 @@ final class TemperatureMonitor: ObservableObject {
         batteryState = device.batteryState
         thermalState = ProcessInfo.processInfo.thermalState
         levelRate.add(level: batteryLevel, charging: batteryState == .charging || batteryState == .full)
+        FullChargeTracker.shared.update(level: batteryLevel, state: batteryState)
 
         guard let result = SensorAnalysis.readNow() else {
             sensorsAvailable = false

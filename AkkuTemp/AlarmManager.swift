@@ -56,6 +56,8 @@ final class AlarmManager: ObservableObject {
     @Published private(set) var lastCheckInBackground = false
     @Published private(set) var lastFiredAt: Date?
     @Published private(set) var lastDeliveryError: String?
+    /// Lautlos-Modus (Schalter/Aktionstaste): true = lautlos, false = Klingeln, nil = nicht erkennbar
+    @Published private(set) var ringerSilent: Bool?
     /// Countdown für den verzögerten Probealarm
     @Published private(set) var delayedTestAt: Date?
     private var lastFired: Date = .distantPast
@@ -80,6 +82,7 @@ final class AlarmManager: ObservableObject {
 
     /// Wird bei jeder Messung aufgerufen.
     func evaluate(_ c: Double?, isForeground: Bool) {
+        refreshRinger()
         guard enabled, let c else { return }
         lastCheck = Date()
         lastCheckInBackground = !isForeground
@@ -108,11 +111,18 @@ final class AlarmManager: ObservableObject {
             return
         }
 
-        // Wiederholung, solange der Alarm besteht und nicht quittiert wurde
-        if level != .normal, !acknowledged, repeatMinutes > 0,
+        // Wiederholung, solange der Alarm besteht und nicht quittiert wurde –
+        // im Lautlos-Modus nicht: dort meldet sich der Alarm nur ein einziges Mal.
+        if level != .normal, !acknowledged, repeatMinutes > 0, ringerSilent != true,
            Date().timeIntervalSince(lastFired) >= Double(repeatMinutes) * 60 {
             fire(c, isForeground: isForeground)
         }
+    }
+
+    /// Liest den Lautlos-Modus neu ein
+    func refreshRinger() {
+        let v = RingerState.isSilent()
+        if v != ringerSilent { ringerSilent = v }
     }
 
     func acknowledge() {
@@ -182,7 +192,9 @@ final class AlarmManager: ObservableObject {
         // In der App spielt der eigene Player – dann die Mitteilung ohne Ton (sonst doppelt)
         sendAlarmNotification(title: title, body: body, withSound: soundEnabled && !isForeground)
         pendingActivityAlert = (title, body)
-        if soundEnabled { AlarmSound.shared.play(plays: 2) }
+        refreshRinger()
+        // Im Lautlos-Modus: Alarmton nur einmal abspielen (kein zweiter Durchlauf, keine Wiederholung)
+        if soundEnabled { AlarmSound.shared.play(plays: ringerSilent == true ? 1 : 2) }
         AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
     }
 
