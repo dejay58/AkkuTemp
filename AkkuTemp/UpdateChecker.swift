@@ -81,9 +81,29 @@ final class UpdateChecker: ObservableObject {
     }
 
     /// Startet die Installation – iOS fragt „… möchte AkkuTemp installieren“.
+    /// Solange AkkuTemp läuft, kann iOS die App nicht ersetzen („kann nicht installiert werden“).
+    /// Deshalb: Daten sichern, Hintergrund-Dienste stoppen, Installationsdialog öffnen und die App beenden.
+    /// Die Rückfrage von iOS bleibt auf dem Homescreen stehen.
+    @Published private(set) var isInstalling = false
+
     func install() {
-        guard let url = installURL else { return }
-        UIApplication.shared.open(url)
+        guard let url = installURL, !isInstalling else { return }
+        isInstalling = true
+        FullChargeTracker.shared.save()
+        CycleEstimator.shared.save()
+        AlarmSound.shared.stop()
+        UIApplication.shared.open(url) { [weak self] opened in
+            guard opened else {
+                Task { @MainActor in self?.isInstalling = false }
+                return
+            }
+            Task { @MainActor in
+                LocationKeeper.shared.stop()
+                BackgroundKeeper.shared.stop()
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                exit(0)
+            }
+        }
     }
 
     private func notifyIfNeeded(_ remote: RemoteVersion) {

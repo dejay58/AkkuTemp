@@ -81,7 +81,7 @@ final class FullChargeTracker: ObservableObject {
         }
     }
 
-    private func save(_ now: Date) {
+    func save(_ now: Date = Date()) {
         defaults.set(secondsAtFull, forKey: Key.seconds)
         lastSave = now
     }

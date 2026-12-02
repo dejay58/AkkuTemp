@@ -735,8 +735,12 @@ struct ContentView: View {
                 Button {
                     updater.install()
                 } label: {
-                    Label("Update jetzt installieren", systemImage: "arrow.down.circle.fill")
+                    Label(updater.isInstalling ? "App wird geschlossen …" : "Update jetzt installieren",
+                          systemImage: "arrow.down.circle.fill")
                 }
+                .disabled(updater.isInstalling)
+                Text("AkkuTemp schließt sich dabei – danach „Installieren“ bestätigen.")
+                    .font(.caption2).foregroundStyle(.secondary)
             }
             Button {
                 Task { await updater.check() }
