@@ -59,6 +59,12 @@ final class CloudUploader: ObservableObject {
         return names[PowerMeter.modelIdentifier] ?? PowerMeter.modelIdentifier
     }()
 
+    /// APNs-Gerätetoken (für stille Push-Mitteilungen vom Server)
+    @Published var pushToken: String? = UserDefaults.standard.string(forKey: "pushToken") {
+        didSet { UserDefaults.standard.set(pushToken, forKey: "pushToken") }
+    }
+    @Published var pushError: String?
+
     @Published private(set) var lastSuccess: Date? = UserDefaults.standard.object(forKey: "cloudLastSuccess") as? Date
     @Published private(set) var lastError: String?
     @Published private(set) var pending = 0
@@ -156,7 +162,7 @@ final class CloudUploader: ObservableObject {
         let batch = Array(queue.prefix(Self.batchSize))
         let lastT = batch.last?.t ?? 0
 
-        struct Device: Encodable { let id: String; let name: String; let model: String; let app: String }
+        struct Device: Encodable { let id: String; let name: String; let model: String; let app: String; let push: String? }
         struct Body: Encodable { let key: String; let device: Device; let records: [Record] }
         let app = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
         var req = URLRequest(url: Self.endpoint)
@@ -164,7 +170,8 @@ final class CloudUploader: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(Body(key: key,
                                                          device: Device(id: deviceID, name: effectiveName,
-                                                                        model: PowerMeter.modelIdentifier, app: app),
+                                                                        model: PowerMeter.modelIdentifier, app: app,
+                                                                        push: pushToken),
                                                          records: batch))
 
         endBackgroundTask()

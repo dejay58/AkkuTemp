@@ -17,6 +17,7 @@
 	<array>
 		<string>audio</string>
 		<string>location</string>
+		<string>remote-notification</string>
 	</array>
 	<key>AkkuTempIngestKey</key>
 	<string>$(AKKUTEMP_INGEST_KEY)</string>

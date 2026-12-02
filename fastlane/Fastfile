@@ -98,22 +98,49 @@ platform :ios do
       end
     end
 
+    # --- Push-Mitteilungen für die App-ID aktivieren ---------------------------
+    # Nach dem Aktivieren muss das Ad-hoc-Profil einmal neu erzeugt werden (force).
+    regenerate = false
+    app_bundle = Spaceship::ConnectAPI::BundleId.find(app_id)
+    push_type = Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
+    if app_bundle.get_capabilities.any? { |c| c.capability_type == push_type }
+      UI.message("Push-Mitteilungen sind für #{app_id} aktiv")
+    else
+      UI.message("Aktiviere Push-Mitteilungen für #{app_id}")
+      app_bundle.create_capability(push_type)
+      regenerate = true
+    end
+
     # --- Zertifikat & Profile ------------------------------------------------
     repo = ENV.fetch("GITHUB_REPOSITORY")
     token = ENV.fetch("GITHUB_TOKEN")
-    match(
-      type: "adhoc",
-      app_identifier: [app_id, widget_id],
-      team_id: team_id,
-      api_key: api_key,
-      readonly: false,
-      force_for_new_devices: true,
-      storage_mode: "git",
-      git_url: "https://github.com/#{repo}.git",
-      git_branch: "certificates",
-      git_basic_authorization: Base64.strict_encode64("x-access-token:#{token}"),
-      shallow_clone: true
-    )
+    run_match = lambda do |force|
+      match(
+        type: "adhoc",
+        app_identifier: [app_id, widget_id],
+        team_id: team_id,
+        api_key: api_key,
+        readonly: false,
+        force_for_new_devices: true,
+        force: force,
+        storage_mode: "git",
+        git_url: "https://github.com/#{repo}.git",
+        git_branch: "certificates",
+        git_basic_authorization: Base64.strict_encode64("x-access-token:#{token}"),
+        shallow_clone: true
+      )
+    end
+    run_match.call(regenerate)
+
+    # Sicherheitsnetz: enthält das Profil noch kein Push-Recht, einmal neu erzeugen
+    profile_path = ENV["sigh_#{app_id}_adhoc_profile-path"]
+    if profile_path && File.exist?(profile_path)
+      decoded = sh("security cms -D -i \"#{profile_path}\"", log: false)
+      unless decoded.include?("aps-environment")
+        UI.message("Profil ohne Push-Recht – erzeuge es neu")
+        run_match.call(true)
+      end
+    end
 
     # SHA-1 des Signierzertifikats aus dem temporären Schlüsselbund holen
     identities = sh("security find-identity -v -p codesigning", log: false)

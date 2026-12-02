@@ -37,6 +37,31 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         MainActor.assumeIsolated { _ = TemperatureMonitor.shared }
+        // Für stille Push-Mitteilungen vom Server (Neustart, falls keine Daten mehr ankommen)
+        application.registerForRemoteNotifications()
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        MainActor.assumeIsolated { CloudUploader.shared.pushToken = hex }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        MainActor.assumeIsolated { CloudUploader.shared.pushError = error.localizedDescription }
+    }
+
+    /// Stille Push-Mitteilung: iOS hat AkkuTemp dafür (falls nötig) im Hintergrund gestartet.
+    /// Messung läuft durch TemperatureMonitor.shared wieder; kurz messen und hochladen.
+    func application(_ application: UIApplication,
+                     didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        Task { @MainActor in
+            let monitor = TemperatureMonitor.shared
+            monitor.tick()
+            CloudUploader.shared.flush()
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            completionHandler(.newData)
+        }
     }
 }

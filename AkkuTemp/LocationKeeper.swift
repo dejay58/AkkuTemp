@@ -13,6 +13,10 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
     static let shared = LocationKeeper()
 
     private let manager = CLLocationManager()
+    /// Zweiter Manager nur für den 100-m-Geofence (einmalige genauere Position + Regionsüberwachung)
+    private let fenceManager = CLLocationManager()
+    private static let fenceID = "akkutemp.fence"
+    static let fenceRadius: CLLocationDistance = 100
     @Published private(set) var status: CLAuthorizationStatus = .notDetermined
     private(set) var isRunning = false
     private var wanted = false
@@ -23,6 +27,7 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
     private override init() {
         super.init()
         manager.delegate = self
+        fenceManager.delegate = self
         status = manager.authorizationStatus
     }
 
@@ -53,6 +58,7 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
         manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
+        for r in fenceManager.monitoredRegions where r.identifier == Self.fenceID { fenceManager.stopMonitoring(for: r) }
         manager.allowsBackgroundLocationUpdates = false
         isRunning = false
     }
@@ -73,6 +79,30 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
             manager.startMonitoringVisits()
         }
         isRunning = true
+        updateFence()
+    }
+
+    // MARK: Geofence (100 m)
+
+    /// Legt einen Kreis mit 100 m Radius um den aktuellen Ort. Verlässt man ihn, startet iOS die App
+    /// (falls beendet) im Hintergrund neu – danach wird der Kreis um den neuen Ort gelegt.
+    /// Die Position bleibt auf dem iPhone und wird nicht gespeichert oder verschickt.
+    func updateFence() {
+        guard wanted, manager.authorizationStatus == .authorizedAlways,
+              manager.accuracyAuthorization == .fullAccuracy,
+              CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        fenceManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        fenceManager.requestLocation()
+    }
+
+    private func placeFence(latitude: Double, longitude: Double, accuracy: Double) {
+        guard wanted, accuracy > 0, accuracy <= 250 else { return }
+        for r in fenceManager.monitoredRegions where r.identifier == Self.fenceID { fenceManager.stopMonitoring(for: r) }
+        let region = CLCircularRegion(center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+                                      radius: Self.fenceRadius, identifier: Self.fenceID)
+        region.notifyOnEntry = false
+        region.notifyOnExit = true
+        fenceManager.startMonitoring(for: region)
     }
 
     private func authorizationChanged(_ newStatus: CLAuthorizationStatus) {
@@ -94,7 +124,23 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        // Positionen werden bewusst ignoriert – es geht nur ums Aktivbleiben.
+        // Positionen des Haupt-Managers werden bewusst ignoriert – es geht nur ums Aktivbleiben.
+        // Nur die einmalige Position des Geofence-Managers wird für den Kreismittelpunkt genutzt.
+        guard let loc = locations.last else { return }
+        let id = ObjectIdentifier(manager)
+        let lat = loc.coordinate.latitude, lon = loc.coordinate.longitude, acc = loc.horizontalAccuracy
+        Task { @MainActor in
+            guard id == ObjectIdentifier(self.fenceManager) else { return }
+            self.placeFence(latitude: lat, longitude: lon, accuracy: acc)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
+        Task { @MainActor in self.updateFence() }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
+        // z. B. zu viele Regionen – unkritisch
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {

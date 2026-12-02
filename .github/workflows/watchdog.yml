@@ -1,0 +1,20 @@
+name: Wächter (stille Push-Mitteilung)
+
+# Ruft alle 5 Minuten den Wächter auf dem Webserver auf. Kommen von einem iPhone
+# länger als 3 Minuten keine Daten, schickt der Server eine stille Push-Mitteilung,
+# damit iOS AkkuTemp im Hintergrund wieder startet.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Wächter aufrufen
+        env:
+          WATCHDOG_KEY: ${{ secrets.WATCHDOG_KEY }}
+        run: |
+          curl -fsS --max-time 60 "https://ki.dronepix.at/iPhoneAkku/watchdog.php?key=${WATCHDOG_KEY}" | grep -o '"ok": *true' || exit 1
