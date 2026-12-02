@@ -210,8 +210,6 @@ struct SensorExplorerView: View {
                 Label(copied ? "Kopiert – jetzt im Chat einfügen" : "Alles als Text kopieren",
                       systemImage: copied ? "checkmark" : "doc.on.doc")
             }
-        } footer: {
-            Text("Nur zum Testen. Private Sensoren werden alle 3 Sekunden neu gelesen. Die Erklärungen beruhen auf Namenskonventionen – „vermutlich“ heißt: nicht sicher belegt.")
         }
     }
 
@@ -236,8 +234,6 @@ struct SensorExplorerView: View {
                     hidRow(e)
                 }
             }
-        } footer: {
-            Text("Tasten, Touch, Haptik usw. – iOS listet sie auf, liefert aber keinen lesbaren Wert.")
         }
     }
 
@@ -303,8 +299,6 @@ struct SensorExplorerView: View {
             }
         } header: {
             Text("Öffentlich · Umgebung")
-        } footer: {
-            Text("Näherungssensor: Beim Abdecken (oben am Display) schaltet iOS den Bildschirm aus – das ist normal.")
         }
     }
 

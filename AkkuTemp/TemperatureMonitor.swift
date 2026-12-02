@@ -175,6 +175,8 @@ final class TemperatureMonitor: ObservableObject {
         }
         AlarmManager.shared.evaluate(result.snapshot.batteryC, isForeground: isForeground)
         publish(result.snapshot)
+        CloudUploader.shared.record(snapshot: result.snapshot, power: power, level: batteryLevel,
+                                    state: batteryState, thermal: thermalState)
         if isForeground {
             // Bleibt die App lange offen: laufende Anzeige rechtzeitig erneuern (kein Neustart-Versuch, falls aus)
             if autoLiveActivity { ensureFreshLiveActivity(startIfMissing: false) }

@@ -18,6 +18,8 @@
 		<string>audio</string>
 		<string>location</string>
 	</array>
+	<key>AkkuTempIngestKey</key>
+	<string>$(AKKUTEMP_INGEST_KEY)</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Der Sensor-Explorer zeigt Luftdruck und Höhenänderung vom Barometer an. Es werden keine Daten gespeichert.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

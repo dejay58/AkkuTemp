@@ -27,6 +27,7 @@ jobs:
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       DEVICE_UDIDS: ${{ secrets.DEVICE_UDIDS }}
       MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      AKKUTEMP_INGEST_KEY: ${{ secrets.INGEST_KEY }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       BUILD_NUMBER: ${{ github.run_number }}
       FASTLANE_SKIP_UPDATE_CHECK: "1"

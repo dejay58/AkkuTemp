@@ -41,7 +41,7 @@ def build_with_signing(app_id, widget_id, team_id, sha)
     output_name: "AkkuTemp.ipa",
     buildlog_path: BUILD_LOG_DIR,
     clean: true,
-    xcargs: "CODE_SIGN_IDENTITY=#{sha} DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Manual",
+    xcargs: "CODE_SIGN_IDENTITY=#{sha} DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Manual AKKUTEMP_INGEST_KEY=#{ENV.fetch('AKKUTEMP_INGEST_KEY', '')}",
     export_options: {
       signingStyle: "manual",
       signingCertificate: sha,

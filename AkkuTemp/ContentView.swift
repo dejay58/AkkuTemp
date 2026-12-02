@@ -9,6 +9,7 @@ struct ContentView: View {
     @EnvironmentObject private var updater: UpdateChecker
     @ObservedObject private var location = LocationKeeper.shared
     @ObservedObject private var fullCharge = FullChargeTracker.shared
+    @ObservedObject private var uploader = CloudUploader.shared
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
     @State private var selectedDate: Date?
@@ -24,6 +25,7 @@ struct ContentView: View {
                 alarmSection
                 displaySection
                 fullChargeSection
+                onlineSection
                 cyclesSection
                 sensorsSection
                 updateSection
@@ -201,8 +203,6 @@ struct ContentView: View {
             }
         } header: {
             Text("Alarm")
-        } footer: {
-            Text("Bei Über- oder Unterschreiten gibt es eine Mitteilung mit Alarmton, AkkuTemp spielt den Alarmton zusätzlich selbst ab (auch im Lautlos-Modus, mit der Medienlautstärke) und vibriert, die Live-Aktivität färbt sich rot bzw. blau. Der Alarm wiederholt sich bis zum Quittieren – im Lautlos-Modus meldet er sich dagegen nur ein einziges Mal (Ton 1×, keine Wiederholung) – und endet automatisch, wenn die Temperatur wieder \(Fmt.temp(alarm.hysteresis, decimals: 0)) innerhalb der Grenzen liegt. Bei geschlossener App muss der Hintergrund-Modus an sein. Im Lautlos-Modus ist die Mitteilung selbst stumm (iOS-Regel) – der Ton der App klingt trotzdem.")
         }
     }
 
@@ -434,14 +434,6 @@ struct ContentView: View {
             }
         } header: {
             Text("Neben der Uhr anzeigen")
-        } footer: {
-            Text("""
-            Die Live-Aktivität zeigt die Temperatur in der Dynamic Island direkt neben der Uhr und auf dem Sperrbildschirm. iOS beendet sie nach spätestens 8 Stunden. „Automatisch starten & erneuern“: Beim Öffnen der App startet AkkuTemp die Anzeige neu, sobald sie älter als 4 Stunden ist. Kurz vor Ablauf kommt eine stille Erinnerung – antippen genügt. Rund um die Uhr ohne Zutun: Kurzbefehle › Automation › Tageszeit (0, 6, 12 und 18 Uhr) › Aktion „Dynamic Island auffrischen“ (AkkuTemp).
-
-            Hintergrund-Modus: Hält die App über den Standortdienst (gröbste Stufe, ca. 3 km) aktiv, damit Live-Aktivität, Widget und Alarm auch bei geschlossener App im gewählten Intervall aktualisiert werden. Der Standort wird nicht gespeichert oder verschickt. Der Standort ist nötig, weil iOS Live-Aktivitäts-Updates von reinen Audio-Hintergrund-Apps blockiert. Ohne Standortfreigabe hält stille Audiowiedergabe die App aktiv – Alarm und Widget funktionieren dann, die Dynamic Island aber nicht. Kürzere Intervalle verbrauchen etwas mehr Akku (die Live-Aktivität ändert sich nur, wenn sich die Temperatur um mind. 0,1 °C ändert).
-
-            Widgets: Homescreen lange drücken › „+“ › AkkuTemp. Für die Zeile über der Uhr: Sperrbildschirm lange drücken › Anpassen › Sperrbildschirm › Feld über der Uhr antippen › AkkuTemp.
-            """)
         }
     }
 
@@ -601,8 +593,32 @@ struct ContentView: View {
             }
         } header: {
             Text("Volladungen")
-        } footer: {
-            Text("Zählt fortlaufend seit \(fullCharge.since.formatted(date: .abbreviated, time: .omitted)) – ohne Zurücksetzen. Erfasst wird, solange AkkuTemp läuft (bei geschlossener App mit Hintergrund-Modus). Bleibt bei Updates erhalten, nur beim Löschen der App gehen die Werte verloren.")
+        }
+    }
+
+    // MARK: - Online-Ansicht
+
+    private var onlineSection: some View {
+        Section {
+            Toggle(isOn: $uploader.enabled) {
+                Label("Jede Minute hochladen", systemImage: "icloud.and.arrow.up")
+            }
+            Link(destination: CloudUploader.dashboard) {
+                Label("ki.dronepix.at/iPhoneAkku", systemImage: "safari")
+            }
+            if uploader.enabled {
+                if !uploader.isConfigured {
+                    Text("Kein Upload-Schlüssel in dieser Version.").font(.caption).foregroundStyle(.orange)
+                } else if let err = uploader.lastError {
+                    Text("Fehler: \(err)\(uploader.pending > 1 ? " · \(uploader.pending) Werte warten" : "")")
+                        .font(.caption).foregroundStyle(.orange)
+                } else if let last = uploader.lastSuccess {
+                    Text("Zuletzt gesendet: \(last.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Online-Ansicht")
         }
     }
 
@@ -659,8 +675,6 @@ struct ContentView: View {
             }
         } header: {
             Text("Ladezyklen & Akkuzustand")
-        } footer: {
-            Text("iOS schreibt diese Werte etwa einmal täglich in die Analysedatei. Ein Live-Auslesen der Ladezyklen ist auf dem iPhone ohne Jailbreak nicht möglich.")
         }
     }
 
@@ -687,8 +701,6 @@ struct ContentView: View {
                     }
                 }
             }
-        } footer: {
-            Text("Rohwerte der Sensoren von Akku-Messchip, Ladechip und Power-Management. Namen und Anzahl hängen vom iPhone-Modell ab.")
         }
     }
 
@@ -735,8 +747,6 @@ struct ContentView: View {
             }
         } header: {
             Text("Updates")
-        } footer: {
-            Text("Die App prüft beim Öffnen automatisch, ob auf deiner Installationsseite eine neuere Version liegt. Ein Tipp auf „Installieren“ aktualisiert die App – Einstellungen, Verlauf und Ladezyklen bleiben erhalten.")
         }
     }
 
