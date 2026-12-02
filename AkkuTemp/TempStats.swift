@@ -37,13 +37,21 @@ final class TempStats: ObservableObject {
     private struct Bucket: Codable {
         let minute: Int   // Minutenbeginn (Unix-Zeit / 60)
         var range: Range
+        var sum: Double? = nil
+        var n: Int? = nil
     }
 
     private struct Store: Codable {
         var records: [String: Range] = [:]
         var buckets: [String: [Bucket]] = [:]
         var since: Date = Date()
+        /// Akku: zeitgewichtete Summe je Stunde – Stundenbeginn → [°C·s, s]
+        var hours: [Int: [Double]]? = nil
+        var lastBatteryDate: Date? = nil
     }
+
+    /// Größter Abstand zwischen zwei Messungen, der noch voll gewichtet wird (längere Lücken zählen nur so lange)
+    private static let maxGap: TimeInterval = 300
 
     @Published private(set) var revision = 0
     private var store: Store
@@ -67,6 +75,12 @@ final class TempStats: ObservableObject {
             }
             if let first = HistoryStore.shared.points.first?.date { store.since = first }
         }
+        if store.hours == nil {
+            // Durchschnitt: ebenfalls mit dem Verlauf vorbelegen (1 Wert pro Minute)
+            store.hours = [:]
+            store.lastBatteryDate = nil
+            for p in HistoryStore.shared.points { accumulate(p.batteryC, at: p.date) }
+        }
     }
 
     var since: Date { store.since }
@@ -75,6 +89,7 @@ final class TempStats: ObservableObject {
         for f in Field.allCases {
             if let v = f.value(s), v.isFinite, (-30...150).contains(v) {
                 addValue(v, field: f, at: s.date)
+                if f == .battery { accumulate(v, at: s.date) }
             }
         }
         revision &+= 1
@@ -89,14 +104,92 @@ final class TempStats: ObservableObject {
         var list = store.buckets[k] ?? []
         if let last = list.last, last.minute == minute {
             list[list.count - 1].range.add(v, d)
+            list[list.count - 1].sum = (last.sum ?? 0) + v
+            list[list.count - 1].n = (last.n ?? 0) + 1
         } else {
-            list.append(Bucket(minute: minute, range: Range(v, d)))
+            list.append(Bucket(minute: minute, range: Range(v, d), sum: v, n: 1))
         }
         let cutoff = Int(Date().timeIntervalSince1970) / 60 - 24 * 60
         if let first = list.first, first.minute < cutoff {
             list.removeAll { $0.minute < cutoff }
         }
         store.buckets[k] = list
+    }
+
+    /// Zeitgewichtet aufsummieren: jeder Wert zählt für die Zeit seit der vorigen Messung (max. 5 Min.)
+    private func accumulate(_ v: Double, at d: Date) {
+        let dt: TimeInterval
+        if let last = store.lastBatteryDate {
+            dt = min(max(d.timeIntervalSince(last), 0), Self.maxGap)
+        } else {
+            dt = 60
+        }
+        store.lastBatteryDate = d
+        guard dt > 0 else { return }
+        let hour = Int(d.timeIntervalSince1970) / 3600 * 3600
+        var entry = store.hours?[hour] ?? [0, 0]
+        entry[0] += v * dt
+        entry[1] += dt
+        store.hours?[hour] = entry
+        // nach 3 Jahren zusammenfassen: älteste Stunden in einen Sammelwert verschieben
+        if (store.hours?.count ?? 0) > 3 * 365 * 24 {
+            let keys = store.hours!.keys.sorted()
+            var merged = store.hours![0] ?? [0, 0]
+            for k in keys.prefix(24 * 30) where k != 0 {
+                merged[0] += store.hours![k]![0]; merged[1] += store.hours![k]![1]
+                store.hours![k] = nil
+            }
+            store.hours![0] = merged
+        }
+    }
+
+    /// Zeitgewichtete Summe [°C·s, s] ab einem Zeitpunkt
+    private func batteryIntegral(since: Date) -> (sum: Double, secs: Double) {
+        let a = since.timeIntervalSince1970
+        var sum = 0.0, secs = 0.0
+        for (k, e) in store.hours ?? [:] {
+            let start = Double(k), end = start + 3600
+            let frac: Double = start >= a ? 1 : (end > a && k != 0 ? (end - a) / 3600 : 0)
+            sum += e[0] * frac; secs += e[1] * frac
+        }
+        return (sum, secs)
+    }
+
+    /// Durchschnitt der letzten 24 Stunden (Mittel der Minutenwerte – jede gemessene Minute zählt gleich)
+    func average24h(_ f: Field) -> Double? {
+        let cutoff = Int(Date().timeIntervalSince1970) / 60 - 24 * 60
+        var total = 0.0, count = 0
+        for b in store.buckets[f.rawValue] ?? [] where b.minute >= cutoff {
+            guard let s = b.sum, let n = b.n, n > 0 else { continue }
+            total += s / Double(n); count += 1
+        }
+        return count > 0 ? total / Double(count) : nil
+    }
+
+    struct LifetimeAverage {
+        let value: Double
+        /// true = Analysedatei (Ø über die ganze Akku-Lebensdauer) ist eingerechnet
+        let includesFile: Bool
+        let measuredSince: Date
+    }
+
+    /// Ø Akkutemperatur über die Lebensdauer.
+    /// Mit Analysedatei: deren Lebensdauer-Ø (vom Akku-Messchip) bis zum Datei-Stand, gewichtet mit dem
+    /// geschätzten Akkualter (Zyklen × Stunden pro Zyklus), plus die eigene Messung seit dem Datei-Stand.
+    /// Ohne Datei: eigene zeitgewichtete Messung seit Beginn.
+    func lifetimeAverage(cycles: CycleInfo?, hoursPerCycle: Double) -> LifetimeAverage? {
+        let measured = batteryIntegral(since: .distantPast)
+        let since = store.since
+        if let c = cycles, !c.looksLikeWatch, let fileAvg = c.averageTemperatureC,
+           (-10...80).contains(fileAvg), let n = c.cycleCount, n > 0 {
+            let anchor = CycleEstimator.fileDate(c) ?? c.importedAt
+            let after = batteryIntegral(since: anchor)
+            let fileSecs = Double(n) * hoursPerCycle * 3600
+            let value = (fileAvg * fileSecs + after.sum) / (fileSecs + after.secs)
+            return LifetimeAverage(value: value, includesFile: true, measuredSince: since)
+        }
+        guard measured.secs >= 600 else { return nil }
+        return LifetimeAverage(value: measured.sum / measured.secs, includesFile: false, measuredSince: since)
     }
 
     func save() {

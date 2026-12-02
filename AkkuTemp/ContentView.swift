@@ -300,9 +300,14 @@ struct ContentView: View {
     private var headerStats: some View {
         let _ = stats.revision
         let day = Date.FormatStyle().day(.twoDigits).month(.twoDigits)
+        let life = stats.lifetimeAverage(cycles: monitor.cycles, hoursPerCycle: cycleEstimator.hoursPerCycle)
         return VStack(spacing: 2) {
             if let r = stats.last24h(.battery) {
-                Text("24 h:  Min \(deg(r.min))  ·  Max \(deg(r.max))")
+                let avg = stats.average24h(.battery).map { "Ø \(deg($0))  ·  " } ?? ""
+                Text("24 h:  \(avg)Min \(deg(r.min))  ·  Max \(deg(r.max))")
+            }
+            if let life {
+                Text("Ø Lebensdauer:  \(deg(life.value))" + (life.includesFile ? "" : "  (seit \(life.measuredSince.formatted(day)))"))
             }
             if let r = stats.allTime(.battery) {
                 Text("Rekord:  Min \(deg(r.min)) (\(r.minDate.formatted(day)))  ·  Max \(deg(r.max)) (\(r.maxDate.formatted(day)))")

@@ -86,6 +86,14 @@ final class CycleEstimator: ObservableObject {
         }
     }
 
+    /// Wie viele Stunden ein Zyklus bei dir im Schnitt dauert (gemessen, sobald ≥ 2 Zyklen gezählt; sonst 24 h)
+    var hoursPerCycle: Double {
+        let counted = dischargedPct(since: .distantPast) / 100
+        let hours = Date().timeIntervalSince(store.countingSince) / 3600
+        guard counted >= 2, hours > 24 else { return 24 }
+        return min(max(hours / counted, 8), 96)
+    }
+
     func estimate(cycles: CycleInfo?) -> Estimate? {
         if let c = cycles, let base = c.cycleCount, !c.looksLikeWatch {
             let anchor = Self.fileDate(c) ?? c.importedAt

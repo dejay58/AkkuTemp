@@ -24,6 +24,7 @@ final class CloudUploader: ObservableObject {
         var ct: String?
         var ac: Double?
         var cy: Double?
+        var la: Double?
         var th: Int?
     }
 
@@ -97,7 +98,7 @@ final class CloudUploader: ObservableObject {
     /// Wird bei jeder Messung aufgerufen; speichert höchstens einen Wert pro Minute.
     func record(snapshot s: TemperatureSnapshot, power: PowerReading,
                 level: Float, state: UIDevice.BatteryState, thermal: ProcessInfo.ThermalState,
-                cycles: Double?) {
+                cycles: Double?, lifetimeAvg: Double?) {
         guard isConfigured else { return }
         let now = Date()
         guard now.timeIntervalSince(lastSample) >= Self.sampleInterval - 2 else { return }
@@ -138,6 +139,7 @@ final class CloudUploader: ObservableObject {
             ct: power.chargeType,
             ac: power.adapterWatts,
             cy: r(cycles, 10),
+            la: r(lifetimeAvg),
             th: thermal.rawValue
         )
         queue.append(rec)

@@ -191,7 +191,9 @@ final class TemperatureMonitor: ObservableObject {
         publish(result.snapshot)
         CloudUploader.shared.record(snapshot: result.snapshot, power: power, level: batteryLevel,
                                     state: batteryState, thermal: thermalState,
-                                    cycles: CycleEstimator.shared.estimate(cycles: cycles)?.value)
+                                    cycles: CycleEstimator.shared.estimate(cycles: cycles)?.value,
+                                    lifetimeAvg: TempStats.shared.lifetimeAverage(
+                                        cycles: cycles, hoursPerCycle: CycleEstimator.shared.hoursPerCycle)?.value)
         if isForeground {
             // Bleibt die App lange offen: laufende Anzeige rechtzeitig erneuern (kein Neustart-Versuch, falls aus)
             if autoLiveActivity { ensureFreshLiveActivity(startIfMissing: false) }
