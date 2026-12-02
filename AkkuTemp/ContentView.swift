@@ -11,6 +11,7 @@ struct ContentView: View {
     @ObservedObject private var fullCharge = FullChargeTracker.shared
     @ObservedObject private var uploader = CloudUploader.shared
     @ObservedObject private var cycleEstimator = CycleEstimator.shared
+    @ObservedObject private var stats = TempStats.shared
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
     @State private var selectedDate: Date?
@@ -263,6 +264,7 @@ struct ContentView: View {
                     Text("Akkutemperatur · Median aus \(s.batterySensorCount) Akkusensor\(s.batterySensorCount == 1 ? "" : "en")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    headerStats
                 } else if !monitor.sensorsAvailable {
                     Text("Keine Temperatursensoren gefunden. Dieses iPhone/iOS stellt die Sensoren eventuell nicht bereit.")
                         .font(.caption)
@@ -275,19 +277,56 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - Min/Max
+
+    private func deg(_ v: Double) -> String {
+        v.formatted(.number.precision(.fractionLength(1))) + "°"
+    }
+
+    /// „24 h ↓ 28,1° ↑ 33,4°“ und „Rekord ↓ 18,0° ↑ 41,2°“
+    @ViewBuilder
+    private func statsLines(_ f: TempStats.Field) -> some View {
+        let _ = stats.revision
+        if let r = stats.last24h(f) {
+            Text("24 h  ↓ \(deg(r.min))  ↑ \(deg(r.max))")
+                .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+        }
+        if let r = stats.allTime(f) {
+            Text("Rekord  ↓ \(deg(r.min))  ↑ \(deg(r.max))")
+                .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+        }
+    }
+
+    private var headerStats: some View {
+        let _ = stats.revision
+        let day = Date.FormatStyle().day(.twoDigits).month(.twoDigits)
+        return VStack(spacing: 2) {
+            if let r = stats.last24h(.battery) {
+                Text("24 h:  Min \(deg(r.min))  ·  Max \(deg(r.max))")
+            }
+            if let r = stats.allTime(.battery) {
+                Text("Rekord:  Min \(deg(r.min)) (\(r.minDate.formatted(day)))  ·  Max \(deg(r.max)) (\(r.maxDate.formatted(day)))")
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+    }
+
     // MARK: - Details
 
     /// Zeile für eine Sensorgruppe: Durchschnitt groß, Spanne (min – max) klein darunter
-    private func groupRow(_ title: String, icon: String, avg: Double?, max: Double?, min: Double?, count: Int?) -> some View {
+    private func groupRow(_ title: String, icon: String, avg: Double?, max: Double?, min: Double?, count: Int?,
+                          field: TempStats.Field) -> some View {
         LabeledContent {
-            VStack(alignment: .trailing) {
+            VStack(alignment: .trailing, spacing: 1) {
                 Text(Fmt.temp(avg ?? max)).monospacedDigit()
-                if let min, let max, let count, count > 1 {
-                    Text("\(count) Sensoren · \(Fmt.temp(min)) – \(Fmt.temp(max))")
+                if let count, count > 1 {
+                    Text("Ø aus \(count) Sensoren")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .monospacedDigit()
                 }
+                statsLines(field)
             }
         } label: {
             Label(title, systemImage: icon)
@@ -297,15 +336,19 @@ struct ContentView: View {
     private var detailsSection: some View {
         Section("Weitere Werte") {
             LabeledContent {
-                Text(Fmt.temp(monitor.snapshot?.chargerC)).monospacedDigit()
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(Fmt.temp(monitor.snapshot?.chargerC)).monospacedDigit()
+                    statsLines(.charger)
+                }
             } label: {
                 Label("Ladechip", systemImage: "bolt.fill")
             }
             if let b = monitor.snapshot?.batteryBoardC {
                 LabeledContent {
-                    VStack(alignment: .trailing) {
+                    VStack(alignment: .trailing, spacing: 1) {
                         Text(Fmt.temp(b)).monospacedDigit()
                         Text("TG0B").font(.caption2).foregroundStyle(.secondary)
+                        statsLines(.batteryBoard)
                     }
                 } label: {
                     Label("Akku-Elektronik", systemImage: "minus.plus.batteryblock")
@@ -314,13 +357,16 @@ struct ContentView: View {
             groupRow("Platine", icon: "square.grid.3x3.square",
                      avg: monitor.snapshot?.boardAvgC,
                      max: monitor.snapshot?.boardMaxC, min: monitor.snapshot?.boardMinC,
-                     count: monitor.snapshot?.boardCount)
+                     count: monitor.snapshot?.boardCount, field: .board)
             groupRow("Power-Chip", icon: "cpu.fill",
                      avg: monitor.snapshot?.pmuAvgC,
                      max: monitor.snapshot?.pmuMaxC, min: monitor.snapshot?.pmuMinC,
-                     count: monitor.snapshot?.pmuCount)
+                     count: monitor.snapshot?.pmuCount, field: .pmu)
             LabeledContent {
-                Text(Fmt.temp(monitor.snapshot?.nandC)).monospacedDigit()
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(Fmt.temp(monitor.snapshot?.nandC)).monospacedDigit()
+                    statsLines(.nand)
+                }
             } label: {
                 Label("Speicher", systemImage: "internaldrive.fill")
             }

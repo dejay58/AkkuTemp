@@ -118,6 +118,7 @@ final class TemperatureMonitor: ObservableObject {
         case .background:
             isForeground = false
             CycleEstimator.shared.save()
+            TempStats.shared.save()
             // Beim Verlassen der App sofort Widget mit dem neuesten Wert versorgen
             if let s = snapshot {
                 SharedStore.saveSnapshot(s)
@@ -160,6 +161,7 @@ final class TemperatureMonitor: ObservableObject {
         }
         sensorsAvailable = result.snapshot.batteryC != nil || result.snapshot.temperatureSensorCount > 0
         snapshot = result.snapshot
+        TempStats.shared.record(result.snapshot)
         power = PowerMeter.reading(snapshot: result.snapshot, state: batteryState,
                                    estimator: levelRate, cycles: cycles)
         let plugged = batteryState == .charging || batteryState == .full

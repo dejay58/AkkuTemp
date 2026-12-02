@@ -91,6 +91,7 @@ final class UpdateChecker: ObservableObject {
         isInstalling = true
         FullChargeTracker.shared.save()
         CycleEstimator.shared.save()
+        TempStats.shared.save()
         AlarmSound.shared.stop()
         UIApplication.shared.open(url) { [weak self] opened in
             guard opened else {
