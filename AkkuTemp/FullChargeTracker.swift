@@ -34,16 +34,16 @@ final class FullChargeTracker: ObservableObject {
     private var lastSave: Date = .distantPast
 
     private init() {
-        count = defaults.integer(forKey: Key.count)
-        secondsAtFull = defaults.double(forKey: Key.seconds)
-        if let d = defaults.object(forKey: Key.since) as? Date {
-            since = d
-        } else {
-            since = Date()
-            defaults.set(since, forKey: Key.since)
-        }
-        wasFull = defaults.bool(forKey: Key.wasFull)
-        currentFullSince = wasFull ? defaults.object(forKey: Key.fullSince) as? Date : nil
+        let d = UserDefaults.standard
+        let storedSince = d.object(forKey: Key.since) as? Date
+        let start = storedSince ?? Date()
+        if storedSince == nil { d.set(start, forKey: Key.since) }
+        let full = d.bool(forKey: Key.wasFull)
+        self.count = d.integer(forKey: Key.count)
+        self.secondsAtFull = d.double(forKey: Key.seconds)
+        self.since = start
+        self.wasFull = full
+        self.currentFullSince = full ? d.object(forKey: Key.fullSince) as? Date : nil
     }
 
     var minutesAtFull: Int { Int(secondsAtFull / 60) }

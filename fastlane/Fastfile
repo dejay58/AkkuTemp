@@ -12,7 +12,56 @@ require "base64"
 
 default_platform(:ios)
 
+BUILD_LOG_DIR = File.join(ENV.fetch("GITHUB_WORKSPACE", File.expand_path("..", Dir.pwd)), "build", "logs")
+
+def report_build_errors
+  logs = Dir.glob(File.join(BUILD_LOG_DIR, "*.log")) +
+         Dir.glob(File.expand_path("~/Library/Logs/gym/*.log"))
+  lines = logs.flat_map { |f| File.readlines(f, encoding: "UTF-8", invalid: :replace, undef: :replace) rescue [] }
+  errors = lines.map(&:strip).select { |l| l =~ /(error|fatal error): / || l.include?("** BUILD FAILED **") || l.include?("** ARCHIVE FAILED **") }
+  errors = errors.uniq.first(25)
+  if errors.empty?
+    puts "::error::Build fehlgeschlagen – keine Compiler-Meldung im Protokoll gefunden (siehe Schritt-Log)"
+  else
+    errors.each do |l|
+      msg = l.sub(%r{^.*?/(AkkuTemp|AkkuTempWidget|Shared)/}, '\\1/').gsub("%", "%25").gsub("\r", "").gsub("\n", " ")
+      puts "::error::#{msg[0, 900]}"
+    end
+  end
+end
+
+
+def build_with_signing(app_id, widget_id, team_id, sha)
+  build_app(
+    project: "AkkuTemp.xcodeproj",
+    scheme: "AkkuTemp",
+    configuration: "Release",
+    export_method: "ad-hoc",
+    output_directory: "build",
+    output_name: "AkkuTemp.ipa",
+    buildlog_path: BUILD_LOG_DIR,
+    clean: true,
+    xcargs: "CODE_SIGN_IDENTITY=#{sha} DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Manual",
+    export_options: {
+      signingStyle: "manual",
+      signingCertificate: sha,
+      provisioningProfiles: {
+        app_id => "match AdHoc #{app_id}",
+        widget_id => "match AdHoc #{widget_id}"
+      },
+      compileBitcode: false,
+      thinning: "<none>"
+    }
+  )
+end
+
 platform :ios do
+  # Jede fastlane-Fehlermeldung (z. B. Signieren) als GitHub-Annotation ausgeben
+  error do |lane, exception|
+    text = exception.message.to_s.gsub("%", "%25").gsub("\r", "").gsub("\n", "%0A")
+    puts "::error::fastlane: #{text[0, 1500]}"
+  end
+
   desc "Signierte Ad-hoc-IPA bauen"
   lane :adhoc do
     team_id   = ENV.fetch("TEAM_ID")
@@ -73,25 +122,13 @@ platform :ios do
     UI.message("Signiere mit Zertifikat #{sha}")
 
     # --- Bauen ---------------------------------------------------------------
-    build_app(
-      project: "AkkuTemp.xcodeproj",
-      scheme: "AkkuTemp",
-      configuration: "Release",
-      export_method: "ad-hoc",
-      output_directory: "build",
-      output_name: "AkkuTemp.ipa",
-      clean: true,
-      xcargs: "CODE_SIGN_IDENTITY=#{sha} DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Manual",
-      export_options: {
-        signingStyle: "manual",
-        signingCertificate: sha,
-        provisioningProfiles: {
-          app_id => "match AdHoc #{app_id}",
-          widget_id => "match AdHoc #{widget_id}"
-        },
-        compileBitcode: false,
-        thinning: "<none>"
-      }
-    )
+    # Bei einem Fehler werden die Compiler-Meldungen als GitHub-Annotationen ausgegeben,
+    # damit sie auf der Build-Seite auch ohne Anmeldung sichtbar sind.
+    begin
+      build_with_signing(app_id, widget_id, team_id, sha)
+    rescue => e
+      report_build_errors
+      raise e
+    end
   end
 end

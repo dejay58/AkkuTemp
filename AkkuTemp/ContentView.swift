@@ -167,15 +167,7 @@ struct ContentView: View {
                               systemImage: "checkmark.shield")
                     }
                 }
-                LabeledContent {
-                    switch alarm.ringerSilent {
-                    case .some(true): Text("an – Alarm nur 1×").foregroundStyle(.orange)
-                    case .some(false): Text("aus – Alarm wiederholt").foregroundStyle(.secondary)
-                    case .none: Text("nicht erkennbar").foregroundStyle(.secondary)
-                    }
-                } label: {
-                    Label("Lautlos-Modus", systemImage: alarm.ringerSilent == true ? "bell.slash.fill" : "bell.fill")
-                }
+                ringerRow
                 if let err = alarm.lastDeliveryError {
                     Label("Mitteilung fehlgeschlagen: \(err)", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
@@ -211,6 +203,26 @@ struct ContentView: View {
             Text("Alarm")
         } footer: {
             Text("Bei Über- oder Unterschreiten gibt es eine Mitteilung mit Alarmton, AkkuTemp spielt den Alarmton zusätzlich selbst ab (auch im Lautlos-Modus, mit der Medienlautstärke) und vibriert, die Live-Aktivität färbt sich rot bzw. blau. Der Alarm wiederholt sich bis zum Quittieren – im Lautlos-Modus meldet er sich dagegen nur ein einziges Mal (Ton 1×, keine Wiederholung) – und endet automatisch, wenn die Temperatur wieder \(Fmt.temp(alarm.hysteresis, decimals: 0)) innerhalb der Grenzen liegt. Bei geschlossener App muss der Hintergrund-Modus an sein. Im Lautlos-Modus ist die Mitteilung selbst stumm (iOS-Regel) – der Ton der App klingt trotzdem.")
+        }
+    }
+
+    /// Zeile „Lautlos-Modus“ in der Alarm-Kachel
+    private var ringerRow: some View {
+        let silent: Bool? = alarm.ringerSilent
+        let text: String
+        if silent == true {
+            text = "an – Alarm nur 1×"
+        } else if silent == false {
+            text = "aus – Alarm wiederholt"
+        } else {
+            text = "nicht erkennbar"
+        }
+        let color: Color = silent == true ? .orange : .gray
+        let icon: String = silent == true ? "bell.slash.fill" : "bell.fill"
+        return LabeledContent {
+            Text(text).foregroundColor(color)
+        } label: {
+            Label("Lautlos-Modus", systemImage: icon)
         }
     }
 
