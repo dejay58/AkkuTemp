@@ -16,23 +16,34 @@ struct ContentView: View {
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
     @State private var selectedDate: Date?
+    @AppStorage("tileOrder") private var tileOrderRaw = ""
+    @State private var arranging = false
 
     var body: some View {
         NavigationStack {
             List {
-                bannerSection
-                headerSection
-                detailsSection
-                historySection
-                alarmSection
-                displaySection
-                fullChargeSection
-                onlineSection
-                cyclesSection
-                updateSection
-                aboutSection
+                if arranging {
+                    arrangeSection
+                } else {
+                    bannerSection
+                    ForEach(tileOrder) { tile in
+                        tileView(tile)
+                    }
+                }
             }
             .listStyle(.insetGrouped)
+            .environment(\.editMode, .constant(arranging ? .active : .inactive))
+            .animation(.default, value: arranging)
+            .toolbar {
+                if arranging {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Standard") { tileOrderRaw = "" }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Fertig") { arranging = false }.fontWeight(.semibold)
+                    }
+                }
+            }
             .onAppear {
                 alarm.refreshNotificationSettings()
                 alarm.refreshRinger()
@@ -48,6 +59,90 @@ struct ContentView: View {
             } message: {
                 Text(monitor.lastError ?? "")
             }
+        }
+    }
+
+    // MARK: - Kacheln anordnen (lange drücken → verschieben)
+
+    enum Tile: String, CaseIterable, Identifiable {
+        case header, details, history, alarm, display, fullCharge, online, cycles, update, about
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .header: return "Akkutemperatur"
+            case .details: return "Weitere Werte"
+            case .history: return "Verlauf"
+            case .alarm: return "Alarm"
+            case .display: return "Anzeige"
+            case .fullCharge: return "Volladungen"
+            case .online: return "Online"
+            case .cycles: return "Ladezyklen"
+            case .update: return "Update"
+            case .about: return "Info"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .header: return "thermometer.medium"
+            case .details: return "list.bullet"
+            case .history: return "chart.xyaxis.line"
+            case .alarm: return "bell"
+            case .display: return "platter.filled.top.iphone"
+            case .fullCharge: return "battery.100percent"
+            case .online: return "icloud.and.arrow.up"
+            case .cycles: return "arrow.triangle.2.circlepath"
+            case .update: return "arrow.down.circle"
+            case .about: return "info.circle"
+            }
+        }
+    }
+
+    private var tileOrder: [Tile] {
+        var order = tileOrderRaw.split(separator: ",").compactMap { Tile(rawValue: String($0)) }
+        for t in Tile.allCases where !order.contains(t) { order.append(t) }
+        var seen = Set<Tile>()
+        return order.filter { seen.insert($0).inserted }
+    }
+
+    @ViewBuilder
+    private func tileView(_ tile: Tile) -> some View {
+        switch tile {
+        case .header: headerSection.contextMenu { arrangeMenu }
+        case .details: detailsSection.contextMenu { arrangeMenu }
+        case .history: historySection          // Diagramm: Menü nur an der Min/Ø/Max-Zeile (Wischen bleibt frei)
+        case .alarm: alarmSection.contextMenu { arrangeMenu }
+        case .display: displaySection.contextMenu { arrangeMenu }
+        case .fullCharge: fullChargeSection.contextMenu { arrangeMenu }
+        case .online: onlineSection.contextMenu { arrangeMenu }
+        case .cycles: cyclesSection.contextMenu { arrangeMenu }
+        case .update: updateSection.contextMenu { arrangeMenu }
+        case .about: aboutSection.contextMenu { arrangeMenu }
+        }
+    }
+
+    @ViewBuilder
+    private var arrangeMenu: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            arranging = true
+        } label: {
+            Label("Kacheln verschieben", systemImage: "arrow.up.arrow.down")
+        }
+    }
+
+    private var arrangeSection: some View {
+        Section {
+            ForEach(tileOrder) { tile in
+                Label(tile.title, systemImage: tile.icon)
+                    .padding(.vertical, 6)
+            }
+            .onMove { from, to in
+                var order = tileOrder
+                order.move(fromOffsets: from, toOffset: to)
+                tileOrderRaw = order.map(\.rawValue).joined(separator: ",")
+            }
+        } header: {
+            Text("Zum Verschieben ziehen")
         }
     }
 
@@ -584,6 +679,7 @@ struct ContentView: View {
                 Text("Noch zu wenige Messpunkte. Die App speichert einen Wert pro Minute, solange sie läuft (oder im Hintergrund-Modus).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .contextMenu { arrangeMenu }
             } else {
                 let selected = nearestPoint(to: selectedDate, in: pts)
 
@@ -655,6 +751,7 @@ struct ContentView: View {
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+                .contextMenu { arrangeMenu }
             }
         } header: {
             Text("Verlauf")
