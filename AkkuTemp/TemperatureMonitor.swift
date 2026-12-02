@@ -23,6 +23,7 @@ final class TemperatureMonitor: ObservableObject {
     private var levelRate = LevelRateEstimator()
     /// Höchste Ladeleistung seit dem Anstecken
     private var peakChargeW: Double?
+    private var peakInputW: Double?
     @Published var lastError: String?
 
     // MARK: Einstellungen
@@ -165,8 +166,17 @@ final class TemperatureMonitor: ObservableObject {
                 peakChargeW = max(peakChargeW ?? 0, w)
             }
             power.peakWatts = peakChargeW
+            let snap = result.snapshot
+            if let inW = snap.chargerInputW, inW > 0.3 {
+                power.inputWatts = inW
+                peakInputW = max(peakInputW ?? 0, inW)
+            }
+            power.wireless = snap.chargerInputV == nil && snap.wirelessInputV != nil
+            power.adapterWatts = PowerMeter.adapterClass(peakInputW: peakInputW,
+                                                         inputV: snap.chargerInputV ?? snap.wirelessInputV)
         } else {
             peakChargeW = nil
+            peakInputW = nil
         }
         if isForeground { readings = result.readings }
 

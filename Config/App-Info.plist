@@ -20,8 +20,6 @@
 	</array>
 	<key>AkkuTempIngestKey</key>
 	<string>$(AKKUTEMP_INGEST_KEY)</string>
-	<key>NSMotionUsageDescription</key>
-	<string>Der Sensor-Explorer zeigt Luftdruck und Höhenänderung vom Barometer an. Es werden keine Daten gespeichert.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>AkkuTemp nutzt den Standortdienst nur, damit die Temperatur in der Dynamic Island auch bei geschlossener App aktuell bleibt. Dein Standort wird weder gespeichert noch verschickt.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

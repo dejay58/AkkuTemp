@@ -13,7 +13,6 @@ struct ContentView: View {
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
     @State private var selectedDate: Date?
-    @State private var showAllSensors = false
 
     var body: some View {
         NavigationStack {
@@ -27,7 +26,6 @@ struct ContentView: View {
                 fullChargeSection
                 onlineSection
                 cyclesSection
-                sensorsSection
                 updateSection
                 aboutSection
             }
@@ -347,6 +345,11 @@ struct ContentView: View {
                             .fontWeight(.medium)
                             .foregroundColor(chargeTypeColor(type))
                     }
+                    if let adapter = adapterText {
+                        Text(adapter)
+                            .font(.caption)
+                            .monospacedDigit()
+                    }
                     if let extra = powerExtraText {
                         Text(extra)
                             .font(.caption2)
@@ -362,6 +365,17 @@ struct ContentView: View {
                 Label("Laden/Entladen", systemImage: "bolt.batteryblock.fill")
             }
         }
+    }
+
+    /// „Netzteil mind. 20 W · liefert 18,4 W“
+    private var adapterText: String? {
+        let p = monitor.power
+        guard monitor.batteryState == .charging || monitor.batteryState == .full else { return nil }
+        let name = p.wireless ? "Ladegerät" : "Netzteil"
+        var parts: [String] = []
+        if let a = p.adapterWatts { parts.append("\(name) mind. \(Int(a)) W") }
+        if let i = p.inputWatts { parts.append((parts.isEmpty ? "\(name) liefert " : "liefert ") + Fmt.watts(i)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// „Wirkungsgrad 88 % · Max. 24,8 W“
@@ -600,13 +614,10 @@ struct ContentView: View {
 
     private var onlineSection: some View {
         Section {
-            Toggle(isOn: $uploader.enabled) {
-                Label("Jede Minute hochladen", systemImage: "icloud.and.arrow.up")
-            }
             Link(destination: CloudUploader.dashboard) {
                 Label("ki.dronepix.at/iPhoneAkku", systemImage: "safari")
             }
-            if uploader.enabled {
+            Group {
                 if !uploader.isConfigured {
                     Text("Kein Upload-Schlüssel in dieser Version.").font(.caption).foregroundStyle(.orange)
                 } else if let err = uploader.lastError {
@@ -675,41 +686,6 @@ struct ContentView: View {
             }
         } header: {
             Text("Ladezyklen & Akkuzustand")
-        }
-    }
-
-    // MARK: - Alle Sensoren
-
-    private var sensorsSection: some View {
-        Section {
-            NavigationLink {
-                SensorExplorerView()
-            } label: {
-                Label("Sensor-Explorer (Test)", systemImage: "dot.radiowaves.left.and.right")
-            }
-            DisclosureGroup("Alle Sensoren (\(monitor.readings.count))", isExpanded: $showAllSensors) {
-                ForEach(monitor.readings.sorted { ($0.usage, $0.name, $0.key) < ($1.usage, $1.name, $1.key) }) { r in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(r.name).font(.subheadline)
-                            if !r.key.isEmpty {
-                                Text(r.key).font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        Text(format(r)).monospacedDigit().font(.subheadline)
-                    }
-                }
-            }
-        }
-    }
-
-    private func format(_ r: HIDSensors.Reading) -> String {
-        switch r.usage {
-        case 2: return String(format: "%.3f A", r.value)
-        case 3: return String(format: "%.3f V", r.value)
-        case 5: return Fmt.temp(r.value)
-        default: return String(format: "%.3f", r.value)
         }
     }
 

@@ -22,12 +22,10 @@ final class CloudUploader: ObservableObject {
         var k: String?
         var v, a, iw, iv: Double?
         var ct: String?
+        var ac: Double?
         var th: Int?
     }
 
-    @Published var enabled: Bool = UserDefaults.standard.object(forKey: "cloudUpload") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(enabled, forKey: "cloudUpload") }
-    }
     @Published private(set) var lastSuccess: Date? = UserDefaults.standard.object(forKey: "cloudLastSuccess") as? Date
     @Published private(set) var lastError: String?
     @Published private(set) var pending = 0
@@ -67,7 +65,7 @@ final class CloudUploader: ObservableObject {
     /// Wird bei jeder Messung aufgerufen; speichert höchstens einen Wert pro Minute.
     func record(snapshot s: TemperatureSnapshot, power: PowerReading,
                 level: Float, state: UIDevice.BatteryState, thermal: ProcessInfo.ThermalState) {
-        guard enabled, isConfigured else { return }
+        guard isConfigured else { return }
         let now = Date()
         guard now.timeIntervalSince(lastSample) >= Self.sampleInterval - 2 else { return }
         lastSample = now
@@ -105,6 +103,7 @@ final class CloudUploader: ObservableObject {
             v: r(s.batteryVoltageV, 1000), a: r(s.batteryCurrentA, 1000),
             iw: r(s.chargerInputW), iv: r(inputV),
             ct: power.chargeType,
+            ac: power.adapterWatts,
             th: thermal.rawValue
         )
         queue.append(rec)
@@ -116,7 +115,7 @@ final class CloudUploader: ObservableObject {
 
     /// Schickt die gesammelten Werte (in Paketen) an den Server.
     func flush() {
-        guard enabled, isConfigured, !inFlight, !queue.isEmpty else { return }
+        guard isConfigured, !inFlight, !queue.isEmpty else { return }
         inFlight = true
         let batch = Array(queue.prefix(Self.batchSize))
         let lastT = batch.last?.t ?? 0

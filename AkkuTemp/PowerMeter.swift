@@ -23,6 +23,11 @@ struct PowerReading: Equatable {
     var efficiency: Double? = nil
     /// Höchste gemessene Ladeleistung seit dem Anstecken (W)
     var peakWatts: Double? = nil
+    /// Leistung, die das Netzteil gerade liefert (W)
+    var inputWatts: Double? = nil
+    /// Erkannte Netzteil-Klasse (W) – Untergrenze aus der höchsten gemessenen Eingangsleistung
+    var adapterWatts: Double? = nil
+    var wireless = false
 }
 
 /// Merkt sich, wann sich der Akkustand (in %) geändert hat, und berechnet daraus die Leistung.
@@ -118,6 +123,20 @@ enum PowerMeter {
         return nil
     }
 
+    /// Übliche Netzteil-Größen in Watt
+    private static let adapterClasses: [Double] = [5, 10, 12, 15, 18, 20, 25, 30, 35, 45, 60, 65, 70, 96, 100, 140]
+
+    /// Netzteil-Klasse aus der höchsten gemessenen Eingangsleistung (und der ausgehandelten Spannung).
+    /// Ein Netzteil kann mindestens so viel, wie das iPhone schon gezogen hat – das iPhone nimmt aber
+    /// bei vollem/warmem Akku weniger, daher ist der Wert eine Untergrenze.
+    static func adapterClass(peakInputW: Double?, inputV: Double?) -> Double? {
+        var floor: Double = 0
+        if let p = peakInputW, p > 1 { floor = p / 1.04 }        // ~4 % Messtoleranz
+        if let v = inputV, v >= 8.5 { floor = max(floor, 18) }   // USB-PD mit 9 V ⇒ mind. 18 W
+        guard floor > 0 else { return nil }
+        return adapterClasses.first { $0 >= floor } ?? (floor.rounded())
+    }
+
     static func reading(snapshot s: TemperatureSnapshot?,
                         state: UIDevice.BatteryState,
                         estimator: LevelRateEstimator,
@@ -129,7 +148,7 @@ enum PowerMeter {
             let type = chargeType(s)
             if let i = s?.batteryCurrentA, let v = s?.batteryVoltageV, v > 2 {
                 let w = i * v
-                let input = s?.chargerInputW.map { $0 > 0.3 ? " · Netzteil \(Fmt.watts($0))" : "" } ?? ""
+                let input = ""
                 if abs(i) < 0.03 {
                     return PowerReading(watts: 0, kind: .paused,
                                         detail: (state == .full ? "Akku voll" : "Laden pausiert") + input,
