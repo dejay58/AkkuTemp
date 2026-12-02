@@ -8,6 +8,8 @@ import UserNotifications
 /// aktualisiert Widget (über den gemeinsamen Speicher) und Live-Aktivität.
 @MainActor
 final class TemperatureMonitor: ObservableObject {
+    /// Eine Instanz für die ganze App – wird auch beim Start im Hintergrund (Standort, Kurzbefehl) angelegt.
+    static let shared = TemperatureMonitor()
 
     // MARK: Veröffentlichte Werte
     @Published private(set) var snapshot: TemperatureSnapshot?
@@ -73,7 +75,11 @@ final class TemperatureMonitor: ObservableObject {
 
     private var interval: TimeInterval { isForeground ? 2 : backgroundInterval }
 
-    init() {
+    private init() {
+        // Beim Start im Hintergrund (z. B. von iOS nach Ortswechsel neu gestartet) nicht im 2-s-Takt messen
+        isForeground = UIApplication.shared.applicationState != .background
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [UpdateChecker.restartNoteID])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [UpdateChecker.restartNoteID])
         UIDevice.current.isBatteryMonitoringEnabled = true
         history = HistoryStore.shared.points
         NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,

@@ -47,6 +47,8 @@ struct RestartLiveActivityIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        // War AkkuTemp beendet, läuft die Messung (und der Upload) ab jetzt wieder im Hintergrund
+        _ = TemperatureMonitor.shared
         guard let result = SensorAnalysis.readNow() else {
             throw GetBatteryTemperatureIntent.NoSensorError()
         }

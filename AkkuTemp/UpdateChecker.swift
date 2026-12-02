@@ -86,6 +86,21 @@ final class UpdateChecker: ObservableObject {
     /// Die Rückfrage von iOS bleibt auf dem Homescreen stehen.
     @Published private(set) var isInstalling = false
 
+    static let restartNoteID = "akkutemp.restart"
+
+    /// Nach dem Update startet iOS die neue Version nicht von selbst – ein Tipp auf diese Mitteilung genügt.
+    /// Startet AkkuTemp vorher (geöffnet, Ortswechsel, Kurzbefehl), wird sie wieder gelöscht.
+    static func scheduleRestartNote() {
+        let content = UNMutableNotificationContent()
+        content.title = "AkkuTemp"
+        content.body = "Update fertig? Tippe hier, damit Messung und Upload weiterlaufen."
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: restartNoteID, content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 75, repeats: false)))
+    }
+
     func install() {
         guard let url = installURL, !isInstalling else { return }
         isInstalling = true
@@ -99,7 +114,8 @@ final class UpdateChecker: ObservableObject {
                 return
             }
             Task { @MainActor in
-                LocationKeeper.shared.stop()
+                Self.scheduleRestartNote()
+                // Standort-Überwachung bewusst NICHT stoppen: so kann iOS die neue Version beim nächsten Ortswechsel selbst starten
                 BackgroundKeeper.shared.stop()
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 exit(0)

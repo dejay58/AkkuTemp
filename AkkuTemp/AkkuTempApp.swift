@@ -3,7 +3,8 @@ import UserNotifications
 
 @main
 struct AkkuTempApp: App {
-    @StateObject private var monitor = TemperatureMonitor()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var monitor = TemperatureMonitor.shared
     @StateObject private var alarm = AlarmManager.shared
     @StateObject private var updater = UpdateChecker.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -27,5 +28,15 @@ struct AkkuTempApp: App {
         .onChange(of: scenePhase) { _, phase in
             monitor.scenePhaseChanged(phase)
         }
+    }
+}
+
+/// Startet die Messung schon beim Programmstart – auch wenn iOS die App im Hintergrund startet
+/// (nach Ortswechsel, Neustart oder Kurzbefehl), ohne dass ein Fenster aufgeht.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        MainActor.assumeIsolated { _ = TemperatureMonitor.shared }
+        return true
     }
 }

@@ -51,6 +51,8 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
         wanted = false
         guard isRunning else { return }
         manager.stopUpdatingLocation()
+        manager.stopMonitoringSignificantLocationChanges()
+        manager.stopMonitoringVisits()
         manager.allowsBackgroundLocationUpdates = false
         isRunning = false
     }
@@ -64,6 +66,12 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = false
         manager.startUpdatingLocation()
+        // Falls iOS die App beendet (Speicher, Update): bei Ortswechsel (~500 m) oder Ankunft/Abfahrt
+        // startet iOS sie automatisch im Hintergrund neu – nur mit Standortfreigabe „Immer“.
+        if manager.authorizationStatus == .authorizedAlways {
+            manager.startMonitoringSignificantLocationChanges()
+            manager.startMonitoringVisits()
+        }
         isRunning = true
     }
 
@@ -87,6 +95,10 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         // Positionen werden bewusst ignoriert – es geht nur ums Aktivbleiben.
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
+        // nur zum Aufwecken
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
