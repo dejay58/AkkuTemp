@@ -117,6 +117,7 @@ final class TemperatureMonitor: ObservableObject {
             AlarmManager.shared.refreshNotificationSettings()
         case .background:
             isForeground = false
+            CycleEstimator.shared.save()
             // Beim Verlassen der App sofort Widget mit dem neuesten Wert versorgen
             if let s = snapshot {
                 SharedStore.saveSnapshot(s)
@@ -151,6 +152,7 @@ final class TemperatureMonitor: ObservableObject {
         thermalState = ProcessInfo.processInfo.thermalState
         levelRate.add(level: batteryLevel, charging: batteryState == .charging || batteryState == .full)
         FullChargeTracker.shared.update(level: batteryLevel, state: batteryState)
+        CycleEstimator.shared.update(level: batteryLevel)
 
         guard let result = SensorAnalysis.readNow() else {
             sensorsAvailable = false
@@ -186,7 +188,8 @@ final class TemperatureMonitor: ObservableObject {
         AlarmManager.shared.evaluate(result.snapshot.batteryC, isForeground: isForeground)
         publish(result.snapshot)
         CloudUploader.shared.record(snapshot: result.snapshot, power: power, level: batteryLevel,
-                                    state: batteryState, thermal: thermalState)
+                                    state: batteryState, thermal: thermalState,
+                                    cycles: CycleEstimator.shared.estimate(cycles: cycles)?.value)
         if isForeground {
             // Bleibt die App lange offen: laufende Anzeige rechtzeitig erneuern (kein Neustart-Versuch, falls aus)
             if autoLiveActivity { ensureFreshLiveActivity(startIfMissing: false) }

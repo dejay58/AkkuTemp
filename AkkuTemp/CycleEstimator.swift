@@ -1,0 +1,112 @@
+import Foundation
+import UIKit
+
+/// Schätzt die aktuellen Ladezyklen: letzter Wert aus der Analysedatei + seitdem verbrauchte Akkuprozente / 100.
+/// (Ein Zyklus = 100 % der Kapazität entladen, egal in wie vielen Etappen – so zählt auch iOS.)
+/// Gezählt wird jede Abnahme des Akkustands, stundenweise gespeichert, damit beim nächsten Import
+/// genau ab dem Zeitpunkt der Datei weitergezählt werden kann.
+@MainActor
+final class CycleEstimator: ObservableObject {
+    static let shared = CycleEstimator()
+
+    struct Estimate: Equatable {
+        /// Geschätzter aktueller Wert
+        let value: Double
+        /// Wert aus der Analysedatei (nil = noch nie importiert)
+        let base: Int?
+        /// Seit der Datei gezählt
+        let added: Double
+        /// Stand der Datei bzw. Beginn der Zählung
+        let anchor: Date
+    }
+
+    private struct Store: Codable {
+        /// Stundenbeginn (Unix-Zeit) → entladene Prozentpunkte in dieser Stunde
+        var hours: [Int: Double] = [:]
+        var lastLevel: Int?
+        var countingSince: Date = Date()
+    }
+
+    @Published private(set) var revision = 0
+    private var store: Store
+    private var lastSave: Date = .distantPast
+    private var dirty = false
+
+    private static var fileURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("cycle-estimate.json")
+    }
+
+    private init() {
+        if let data = try? Data(contentsOf: Self.fileURL),
+           let s = try? JSONDecoder().decode(Store.self, from: data) {
+            store = s
+        } else {
+            store = Store()
+            dirty = true
+        }
+    }
+
+    var countingSince: Date { store.countingSince }
+
+    /// Bei jeder Messung aufrufen.
+    func update(level: Float, now: Date = Date()) {
+        guard level >= 0 else { return }
+        let pct = Int((level * 100).rounded())
+        if let last = store.lastLevel, pct < last {
+            let hour = Int(now.timeIntervalSince1970) / 3600 * 3600
+            store.hours[hour, default: 0] += Double(last - pct)
+            dirty = true
+            revision += 1
+        }
+        if store.lastLevel != pct { store.lastLevel = pct; dirty = true }
+        if dirty, now.timeIntervalSince(lastSave) >= 60 { save(now) }
+    }
+
+    func save(_ now: Date = Date()) {
+        // Nur die letzten 2 Jahre behalten
+        let cutoff = Int(now.timeIntervalSince1970) - 730 * 86400
+        store.hours = store.hours.filter { $0.key >= cutoff }
+        if let data = try? JSONEncoder().encode(store) {
+            try? data.write(to: Self.fileURL, options: .atomic)
+        }
+        lastSave = now
+        dirty = false
+    }
+
+    /// Entladene Prozentpunkte ab einem Zeitpunkt (die angebrochene Stunde wird anteilig gerechnet).
+    private func dischargedPct(since anchor: Date) -> Double {
+        let a = anchor.timeIntervalSince1970
+        return store.hours.reduce(0) { sum, entry in
+            let start = Double(entry.key), end = start + 3600
+            if start >= a { return sum + entry.value }
+            if end > a { return sum + entry.value * (end - a) / 3600 }
+            return sum
+        }
+    }
+
+    func estimate(cycles: CycleInfo?) -> Estimate? {
+        if let c = cycles, let base = c.cycleCount, !c.looksLikeWatch {
+            let anchor = Self.fileDate(c) ?? c.importedAt
+            let added = dischargedPct(since: anchor) / 100
+            return Estimate(value: Double(base) + added, base: base, added: added, anchor: anchor)
+        }
+        let added = dischargedPct(since: .distantPast) / 100
+        return Estimate(value: added, base: nil, added: added, anchor: store.countingSince)
+    }
+
+    /// Zeitpunkt aus dem Header der Analysedatei, z. B. „2026-11-27 23:59:12.00 +0100“.
+    static func fileDate(_ c: CycleInfo) -> Date? {
+        guard let ts = c.fileTimestamp?.trimmingCharacters(in: .whitespaces), ts.count >= 19 else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["yyyy-MM-dd HH:mm:ss.SS Z", "yyyy-MM-dd HH:mm:ss Z", "yyyy-MM-dd HH:mm:ss.SSZ"] {
+            f.dateFormat = format
+            if let d = f.date(from: ts) { return d }
+        }
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        f.timeZone = .current
+        return f.date(from: String(ts.prefix(19)))
+    }
+}

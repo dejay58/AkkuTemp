@@ -23,8 +23,40 @@ final class CloudUploader: ObservableObject {
         var v, a, iw, iv: Double?
         var ct: String?
         var ac: Double?
+        var cy: Double?
         var th: Int?
     }
+
+    /// Name, unter dem das Gerät auf der Webseite erscheint
+    @Published var deviceName: String = UserDefaults.standard.string(forKey: "deviceName") ?? "" {
+        didSet { UserDefaults.standard.set(deviceName, forKey: "deviceName") }
+    }
+    var effectiveName: String {
+        let n = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? Self.modelName : String(n.prefix(40))
+    }
+    /// Feste Kennung dieses iPhones für die Webseite
+    let deviceID: String = {
+        if let id = UserDefaults.standard.string(forKey: "deviceID") { return id }
+        let id = (UIDevice.current.identifierForVendor ?? UUID()).uuidString
+        UserDefaults.standard.set(id, forKey: "deviceID")
+        return id
+    }()
+
+    static let modelName: String = {
+        let names = [
+            "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro", "iPhone12,5": "iPhone 11 Pro Max", "iPhone12,8": "iPhone SE (2. Gen.)",
+            "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12", "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max",
+            "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13", "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max",
+            "iPhone14,6": "iPhone SE (3. Gen.)", "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus",
+            "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max", "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus",
+            "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
+            "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus", "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max",
+            "iPhone17,5": "iPhone 16e",
+            "iPhone18,3": "iPhone 17", "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max", "iPhone18,4": "iPhone Air"
+        ]
+        return names[PowerMeter.modelIdentifier] ?? PowerMeter.modelIdentifier
+    }()
 
     @Published private(set) var lastSuccess: Date? = UserDefaults.standard.object(forKey: "cloudLastSuccess") as? Date
     @Published private(set) var lastError: String?
@@ -64,7 +96,8 @@ final class CloudUploader: ObservableObject {
 
     /// Wird bei jeder Messung aufgerufen; speichert höchstens einen Wert pro Minute.
     func record(snapshot s: TemperatureSnapshot, power: PowerReading,
-                level: Float, state: UIDevice.BatteryState, thermal: ProcessInfo.ThermalState) {
+                level: Float, state: UIDevice.BatteryState, thermal: ProcessInfo.ThermalState,
+                cycles: Double?) {
         guard isConfigured else { return }
         let now = Date()
         guard now.timeIntervalSince(lastSample) >= Self.sampleInterval - 2 else { return }
@@ -104,6 +137,7 @@ final class CloudUploader: ObservableObject {
             iw: r(s.chargerInputW), iv: r(inputV),
             ct: power.chargeType,
             ac: power.adapterWatts,
+            cy: r(cycles, 10),
             th: thermal.rawValue
         )
         queue.append(rec)
@@ -120,11 +154,16 @@ final class CloudUploader: ObservableObject {
         let batch = Array(queue.prefix(Self.batchSize))
         let lastT = batch.last?.t ?? 0
 
-        struct Body: Encodable { let key: String; let records: [Record] }
+        struct Device: Encodable { let id: String; let name: String; let model: String; let app: String }
+        struct Body: Encodable { let key: String; let device: Device; let records: [Record] }
+        let app = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
         var req = URLRequest(url: Self.endpoint)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(Body(key: key, records: batch))
+        req.httpBody = try? JSONEncoder().encode(Body(key: key,
+                                                         device: Device(id: deviceID, name: effectiveName,
+                                                                        model: PowerMeter.modelIdentifier, app: app),
+                                                         records: batch))
 
         endBackgroundTask()
         bgTask = UIApplication.shared.beginBackgroundTask(withName: "AkkuTempUpload") { [weak self] in

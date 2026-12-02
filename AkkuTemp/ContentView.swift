@@ -10,6 +10,7 @@ struct ContentView: View {
     @ObservedObject private var location = LocationKeeper.shared
     @ObservedObject private var fullCharge = FullChargeTracker.shared
     @ObservedObject private var uploader = CloudUploader.shared
+    @ObservedObject private var cycleEstimator = CycleEstimator.shared
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
     @State private var selectedDate: Date?
@@ -617,6 +618,14 @@ struct ContentView: View {
             Link(destination: CloudUploader.dashboard) {
                 Label("ki.dronepix.at/iPhoneAkku", systemImage: "safari")
             }
+            LabeledContent {
+                TextField(CloudUploader.modelName, text: $uploader.deviceName)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.words)
+                    .submitLabel(.done)
+            } label: {
+                Label("Gerätename", systemImage: "iphone")
+            }
             Group {
                 if !uploader.isConfigured {
                     Text("Kein Upload-Schlüssel in dieser Version.").font(.caption).foregroundStyle(.orange)
@@ -637,8 +646,22 @@ struct ContentView: View {
 
     private var cyclesSection: some View {
         Section {
+            if let est = cycleEstimator.estimate(cycles: monitor.cycles) {
+                LabeledContent {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("≈ " + est.value.formatted(.number.precision(.fractionLength(1))))
+                            .monospacedDigit().fontWeight(.semibold)
+                        Text(cycleEstimateDetail(est))
+                            .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+                } label: {
+                    Label("Ladezyklen jetzt", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .id(cycleEstimator.revision)
+            }
             if let c = monitor.cycles {
-                LabeledContent("Ladezyklen", value: c.cycleCount.map(String.init) ?? "–")
+                LabeledContent("Ladezyklen (Datei)", value: c.cycleCount.map(String.init) ?? "–")
                 LabeledContent("Maximale Kapazität", value: c.maximumCapacityPercent.map { "\($0) %" } ?? "–")
                 if let n = c.nominalChargeCapacity {
                     LabeledContent("Nennkapazität aktuell", value: "\(n) mAh")
@@ -687,6 +710,16 @@ struct ContentView: View {
         } header: {
             Text("Ladezyklen & Akkuzustand")
         }
+    }
+
+    private func cycleEstimateDetail(_ e: CycleEstimator.Estimate) -> String {
+        let added = e.added.formatted(.number.precision(.fractionLength(1)))
+        let day = e.anchor.formatted(.dateTime.day().month(.twoDigits))
+        var text = e.base.map { "geschätzt · \($0) (Datei \(day)) + \(added)" } ?? "seit \(day) gezählt: \(added)"
+        if e.base != nil, e.anchor < cycleEstimator.countingSince.addingTimeInterval(-3600) {
+            text += " · Zählung erst ab " + cycleEstimator.countingSince.formatted(.dateTime.day().month(.twoDigits))
+        }
+        return text
     }
 
     // MARK: - Updates
