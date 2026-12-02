@@ -12,6 +12,7 @@ struct ContentView: View {
     @ObservedObject private var uploader = CloudUploader.shared
     @ObservedObject private var cycleEstimator = CycleEstimator.shared
     @ObservedObject private var stats = TempStats.shared
+    @State private var statPopover: String?
     @State private var showImporter = false
     @State private var range: HistoryRange = .day
     @State private var selectedDate: Date?
@@ -302,22 +303,55 @@ struct ContentView: View {
         let life = stats.lifetimeAverage(cycles: monitor.cycles, hoursPerCycle: cycleEstimator.hoursPerCycle)
         let d24 = stats.last24h(.battery)
         let rec = stats.allTime(.battery)
-        let v: (Double?) -> String = { $0.map(deg) ?? "–" }
         return Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
-            statsRow("Durchschnitt:", v(stats.average24h(.battery)), v(life?.value))
-            statsRow("Min:", v(d24?.min), v(rec?.min))
-            statsRow("Max:", v(d24?.max), v(rec?.max))
+            GridRow {
+                Text("Durchschnitt:").fontWeight(.semibold)
+                Text("24 h: \(degOrDash(stats.average24h(.battery)))")
+                Text("Seit Beginn: \(degOrDash(life?.value))")
+            }
+            GridRow {
+                Text("Min:").fontWeight(.semibold)
+                tappableStat("24 h: ", d24?.min, d24?.minDate, id: "min24", title: "Min. der letzten 24 h")
+                tappableStat("Seit Beginn: ", rec?.min, rec?.minDate, id: "minRec", title: "Kälteste Akkutemperatur")
+            }
+            GridRow {
+                Text("Max:").fontWeight(.semibold)
+                tappableStat("24 h: ", d24?.max, d24?.maxDate, id: "max24", title: "Max. der letzten 24 h")
+                tappableStat("Seit Beginn: ", rec?.max, rec?.maxDate, id: "maxRec", title: "Heißeste Akkutemperatur")
+            }
         }
         .font(.caption)
         .monospacedDigit()
         .foregroundStyle(.secondary)
     }
 
-    private func statsRow(_ title: String, _ h24: String, _ total: String) -> some View {
-        GridRow {
-            Text(title).fontWeight(.semibold)
-            Text("24 h: \(h24)")
-            Text("Seit Beginn: \(total)")
+    private func degOrDash(_ v: Double?) -> String { v.map(deg) ?? "–" }
+
+    /// Wert, der beim Antippen den Zeitpunkt zeigt – sieht genauso aus wie normaler Text.
+    @ViewBuilder
+    private func tappableStat(_ prefix: String, _ value: Double?, _ date: Date?, id: String, title: String) -> some View {
+        let text = Text(prefix + degOrDash(value))
+        if let value, let date {
+            text
+                .contentShape(Rectangle())
+                .onTapGesture { statPopover = id }
+                .popover(isPresented: Binding(
+                    get: { statPopover == id },
+                    set: { if !$0 { statPopover = nil } }
+                )) {
+                    VStack(spacing: 4) {
+                        Text(title).font(.subheadline).fontWeight(.semibold)
+                        Text(deg(value)).font(.title3).fontWeight(.bold).monospacedDigit()
+                        Text(date.formatted(.dateTime.weekday(.wide).day().month(.wide).year()))
+                            .font(.footnote)
+                        Text(date.formatted(date: .omitted, time: .standard) + " Uhr")
+                            .font(.footnote).monospacedDigit()
+                    }
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
+                }
+        } else {
+            text
         }
     }
 
