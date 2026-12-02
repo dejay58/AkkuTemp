@@ -299,23 +299,26 @@ struct ContentView: View {
 
     private var headerStats: some View {
         let _ = stats.revision
-        let day = Date.FormatStyle().day(.twoDigits).month(.twoDigits)
         let life = stats.lifetimeAverage(cycles: monitor.cycles, hoursPerCycle: cycleEstimator.hoursPerCycle)
-        return VStack(spacing: 2) {
-            if let r = stats.last24h(.battery) {
-                let avg = stats.average24h(.battery).map { "Ø \(deg($0))  ·  " } ?? ""
-                Text("24 h:  \(avg)Min \(deg(r.min))  ·  Max \(deg(r.max))")
-            }
-            if let life {
-                Text("Ø Lebensdauer:  \(deg(life.value))" + (life.includesFile ? "" : "  (seit \(life.measuredSince.formatted(day)))"))
-            }
-            if let r = stats.allTime(.battery) {
-                Text("Rekord:  Min \(deg(r.min)) (\(r.minDate.formatted(day)))  ·  Max \(deg(r.max)) (\(r.maxDate.formatted(day)))")
-            }
+        let d24 = stats.last24h(.battery)
+        let rec = stats.allTime(.battery)
+        let v: (Double?) -> String = { $0.map(deg) ?? "–" }
+        return Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
+            statsRow("Durchschnitt:", v(stats.average24h(.battery)), v(life?.value))
+            statsRow("Min:", v(d24?.min), v(rec?.min))
+            statsRow("Max:", v(d24?.max), v(rec?.max))
         }
         .font(.caption)
         .monospacedDigit()
         .foregroundStyle(.secondary)
+    }
+
+    private func statsRow(_ title: String, _ h24: String, _ total: String) -> some View {
+        GridRow {
+            Text(title).fontWeight(.semibold)
+            Text("24 h: \(h24)")
+            Text("Seit Beginn: \(total)")
+        }
     }
 
     // MARK: - Details
