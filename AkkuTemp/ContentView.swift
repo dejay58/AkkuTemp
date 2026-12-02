@@ -284,7 +284,7 @@ struct ContentView: View {
         v.formatted(.number.precision(.fractionLength(1))) + "°"
     }
 
-    /// „24 h ↓ 28,1° ↑ 33,4°“ und „Rekord ↓ 18,0° ↑ 41,2°“
+    /// „24 h ↓ 28,1° ↑ 33,4°“ und „All Time ↓ 18,0° ↑ 41,2°“
     @ViewBuilder
     private func statsLines(_ f: TempStats.Field) -> some View {
         let _ = stats.revision
@@ -293,7 +293,7 @@ struct ContentView: View {
                 .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
         }
         if let r = stats.allTime(f) {
-            Text("Rekord  ↓ \(deg(r.min))  ↑ \(deg(r.max))")
+            Text("All Time  ↓ \(deg(r.min))  ↑ \(deg(r.max))")
                 .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
         }
     }
@@ -307,17 +307,17 @@ struct ContentView: View {
             GridRow {
                 Text("Durchschnitt:").fontWeight(.semibold)
                 Text("24 h: \(degOrDash(stats.average24h(.battery)))")
-                Text("Seit Beginn: \(degOrDash(life?.value))")
+                Text("All Time: \(degOrDash(life?.value))")
             }
             GridRow {
                 Text("Min:").fontWeight(.semibold)
                 tappableStat("24 h: ", d24?.min, d24?.minDate, id: "min24", title: "Min. der letzten 24 h")
-                tappableStat("Seit Beginn: ", rec?.min, rec?.minDate, id: "minRec", title: "Kälteste Akkutemperatur")
+                tappableStat("All Time: ", rec?.min, rec?.minDate, id: "minRec", title: "Kälteste Akkutemperatur")
             }
             GridRow {
                 Text("Max:").fontWeight(.semibold)
                 tappableStat("24 h: ", d24?.max, d24?.maxDate, id: "max24", title: "Max. der letzten 24 h")
-                tappableStat("Seit Beginn: ", rec?.max, rec?.maxDate, id: "maxRec", title: "Heißeste Akkutemperatur")
+                tappableStat("All Time: ", rec?.max, rec?.maxDate, id: "maxRec", title: "Heißeste Akkutemperatur")
             }
         }
         .font(.caption)
