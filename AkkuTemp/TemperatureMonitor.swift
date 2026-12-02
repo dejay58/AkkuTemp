@@ -21,6 +21,8 @@ final class TemperatureMonitor: ObservableObject {
     @Published private(set) var liveActivityActive = false
     @Published private(set) var power = PowerReading(watts: nil, kind: .pending, detail: "wird ermittelt …")
     private var levelRate = LevelRateEstimator()
+    /// Höchste Ladeleistung seit dem Anstecken
+    private var peakChargeW: Double?
     @Published var lastError: String?
 
     // MARK: Einstellungen
@@ -157,6 +159,15 @@ final class TemperatureMonitor: ObservableObject {
         snapshot = result.snapshot
         power = PowerMeter.reading(snapshot: result.snapshot, state: batteryState,
                                    estimator: levelRate, cycles: cycles)
+        let plugged = batteryState == .charging || batteryState == .full
+        if plugged {
+            if power.kind == .measured, let w = power.watts, w > 0 {
+                peakChargeW = max(peakChargeW ?? 0, w)
+            }
+            power.peakWatts = peakChargeW
+        } else {
+            peakChargeW = nil
+        }
         if isForeground { readings = result.readings }
 
         if HistoryStore.shared.add(result.snapshot) {

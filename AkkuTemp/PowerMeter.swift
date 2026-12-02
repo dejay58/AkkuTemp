@@ -17,6 +17,12 @@ struct PowerReading: Equatable {
     var watts: Double?
     var kind: Kind
     var detail: String
+    /// z. B. „Schnellladen · 9,0 V“ (nur angesteckt und wenn die Eingangsspannung bekannt ist)
+    var chargeType: String? = nil
+    /// Anteil der Netzteil-Leistung, der im Akku ankommt (0…1)
+    var efficiency: Double? = nil
+    /// Höchste gemessene Ladeleistung seit dem Anstecken (W)
+    var peakWatts: Double? = nil
 }
 
 /// Merkt sich, wann sich der Akkustand (in %) geändert hat, und berechnet daraus die Leistung.
@@ -100,6 +106,18 @@ enum PowerMeter {
         return String(cString: buffer)
     }()
 
+    /// Ladeart aus der Eingangsspannung: 5 V = normales USB-Laden, ab ca. 7 V = Schnellladen (USB Power Delivery)
+    static func chargeType(_ s: TemperatureSnapshot?) -> String? {
+        if let v = s?.chargerInputV {
+            let volts = v.formatted(.number.precision(.fractionLength(1))) + " V"
+            return v >= 6.5 ? "Schnellladen · \(volts)" : "Normal laden · \(volts)"
+        }
+        if let v = s?.wirelessInputV {
+            return "Kabellos (MagSafe/Qi) · " + v.formatted(.number.precision(.fractionLength(1))) + " V"
+        }
+        return nil
+    }
+
     static func reading(snapshot s: TemperatureSnapshot?,
                         state: UIDevice.BatteryState,
                         estimator: LevelRateEstimator,
@@ -108,21 +126,30 @@ enum PowerMeter {
         let capacity = capacityWh(cycles: cycles)
 
         if pluggedIn {
+            let type = chargeType(s)
             if let i = s?.batteryCurrentA, let v = s?.batteryVoltageV, v > 2 {
                 let w = i * v
                 let input = s?.chargerInputW.map { $0 > 0.3 ? " · Netzteil \(Fmt.watts($0))" : "" } ?? ""
                 if abs(i) < 0.03 {
                     return PowerReading(watts: 0, kind: .paused,
-                                        detail: (state == .full ? "Akku voll" : "Laden pausiert") + input)
+                                        detail: (state == .full ? "Akku voll" : "Laden pausiert") + input,
+                                        chargeType: type)
+                }
+                var efficiency: Double? = nil
+                if let inW = s?.chargerInputW, inW > 1, w > 0 {
+                    efficiency = min(1, w / inW)
                 }
                 return PowerReading(watts: w, kind: .measured,
-                                    detail: String(format: "Messung · %.2f A × %.2f V", locale: Locale(identifier: "de_DE"), i, v) + input)
+                                    detail: String(format: "Messung · %.2f A × %.2f V", locale: Locale(identifier: "de_DE"), i, v) + input,
+                                    chargeType: type,
+                                    efficiency: efficiency)
             }
             if let e = estimator.estimate(capacityWh: capacity) {
                 return PowerReading(watts: e.watts, kind: .estimated,
-                                    detail: "geschätzt · Ø \(Int(e.minutes.rounded())) Min.")
+                                    detail: "geschätzt · Ø \(Int(e.minutes.rounded())) Min.",
+                                    chargeType: type)
             }
-            return PowerReading(watts: nil, kind: .pending, detail: "wird ermittelt …")
+            return PowerReading(watts: nil, kind: .pending, detail: "wird ermittelt …", chargeType: type)
         }
 
         // Entladen: falls ein Gerät doch einen negativen Strom meldet, diesen nehmen

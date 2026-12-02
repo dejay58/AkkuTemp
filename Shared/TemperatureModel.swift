@@ -49,6 +49,11 @@ struct TemperatureSnapshot: Codable, Equatable, Hashable {
     var batteryVoltageV: Double? = nil
     /// Leistung vom Netzteil (W, „Charger VQ0u“ × „Charger IQ0u“)
     var chargerInputW: Double? = nil
+    // Ab Version 1.8
+    /// Eingangsspannung am USB-C-Anschluss (V, „Charger VQ0u“) – 5 V = normal, ≥ 9 V = Schnellladen
+    var chargerInputV: Double? = nil
+    /// Eingangsspannung kabellos (V, „VQ1u“, MagSafe/Qi)
+    var wirelessInputV: Double? = nil
 }
 
 enum SensorAnalysis {
@@ -125,6 +130,8 @@ enum SensorAnalysis {
         }
         snap.batteryCurrentA = power("IQ0B")
         snap.batteryVoltageV = power("VQ0l") ?? power("VP0u")
+        if let v = power("VQ0u"), v > 0.5 { snap.chargerInputV = v }
+        if let v = power("VQ1u"), v > 0.5 { snap.wirelessInputV = v }
         if let v = power("VQ0u"), let i = power("IQ0u"), v > 0.5 {
             snap.chargerInputW = v * i
         } else if let v = power("VQ1u"), let i = power("IQ1u"), v > 0.5 {

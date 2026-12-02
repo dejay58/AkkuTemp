@@ -121,6 +121,64 @@ final class HIDSensors {
         return getFloat(event, Int32(service.eventType << 16))
     }
 
+    // MARK: Vollständiger Scan (Sensor-Explorer)
+
+    /// Ein HID-Dienst aus dem vollständigen Scan
+    struct ScanEntry: Identifiable, Hashable {
+        let id: Int
+        /// Produktname, z. B. "PMU tdie3"
+        let name: String
+        /// SMC-Schlüssel aus der LocationID, z. B. "TG0B"
+        let key: String
+        let page: Int
+        let usage: Int
+        /// Ereignistyp, mit dem ein Wert gelesen werden konnte (nil = kein Wert)
+        let eventType: Int64?
+        let value: Double?
+    }
+
+    /// Welche Ereignistypen bei einem Dienst ausprobiert werden.
+    /// 15 = Temperatur, 25 = Strom/Spannung, 12 = Umgebungslicht, 14 = Näherung,
+    /// 13 = Beschleunigung, 20 = Drehrate, 21 = Kompass
+    private static func probeTypes(page: Int, usage: Int) -> [Int64] {
+        switch page {
+        case 0xff00 where usage == 5: return [15]
+        case 0xff08: return [25]
+        case 0x20: return [12, 14, 13, 20, 21, 15]
+        case 0xff00...0xffff: return [15, 25, 12, 14, 13, 20, 21]
+        default: return []   // Tasten, Touch, Tastatur … – nur auflisten
+        }
+    }
+
+    /// Listet ALLE HID-Dienste auf, die iOS der App zeigt, und versucht jeweils einen Wert zu lesen.
+    /// Nutzt denselben Client (nur einer pro Prozess erlaubt) und stellt danach die normale Auswahl wieder her.
+    func scanAll() -> [ScanEntry] {
+        lock.lock(); defer { lock.unlock() }
+        setMatching(client, [String: Any]() as CFDictionary)
+        let refs = copyServices(client)?.takeRetainedValue() as? [CFTypeRef] ?? []
+        var result: [ScanEntry] = []
+        for (index, ref) in refs.enumerated() {
+            let name = copyProperty(ref, "Product" as CFString)?.takeRetainedValue() as? String ?? "?"
+            let page = (copyProperty(ref, "PrimaryUsagePage" as CFString)?.takeRetainedValue() as? NSNumber)?.intValue ?? 0
+            let usage = (copyProperty(ref, "PrimaryUsage" as CFString)?.takeRetainedValue() as? NSNumber)?.intValue ?? 0
+            let location = (copyProperty(ref, "LocationID" as CFString)?.takeRetainedValue() as? NSNumber)?.uint32Value ?? 0
+            var foundType: Int64? = nil
+            var foundValue: Double? = nil
+            for type in Self.probeTypes(page: page, usage: usage) {
+                if let event = copyEvent(ref, type, 0, 0)?.takeRetainedValue() {
+                    foundType = type
+                    let v = getFloat(event, Int32(type << 16))
+                    foundValue = v.isFinite ? v : nil
+                    break
+                }
+            }
+            result.append(ScanEntry(id: index, name: name, key: Self.smcKey(location),
+                                    page: page, usage: usage, eventType: foundType, value: foundValue))
+        }
+        rescanLocked()
+        return result
+    }
+
     /// Aktuelle Werte aller gefundenen Sensoren. NaN und unplausible Werte werden verworfen.
     func read() -> [Reading] {
         lock.lock(); defer { lock.unlock() }

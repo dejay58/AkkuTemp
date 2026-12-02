@@ -336,11 +336,23 @@ struct ContentView: View {
                 Label("Akkustand", systemImage: "battery.75percent")
             }
             LabeledContent {
-                VStack(alignment: .trailing) {
+                VStack(alignment: .trailing, spacing: 2) {
                     Text(Fmt.signedWatts(monitor.power.watts))
                         .monospacedDigit()
                         .fontWeight(.semibold)
                         .foregroundStyle(powerColor(monitor.power.watts))
+                    if let type = monitor.power.chargeType {
+                        Text(type)
+                            .font(.caption)
+                            .fontWeight(.medium)
+                            .foregroundColor(chargeTypeColor(type))
+                    }
+                    if let extra = powerExtraText {
+                        Text(extra)
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
                     Text(monitor.power.detail)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -350,6 +362,24 @@ struct ContentView: View {
                 Label("Laden/Entladen", systemImage: "bolt.batteryblock.fill")
             }
         }
+    }
+
+    /// „Wirkungsgrad 88 % · Max. 24,8 W“
+    private var powerExtraText: String? {
+        var parts: [String] = []
+        if let e = monitor.power.efficiency {
+            parts.append("Wirkungsgrad \(Int((e * 100).rounded())) %")
+        }
+        if let p = monitor.power.peakWatts, p > 0 {
+            parts.append("Max. " + Fmt.watts(p))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func chargeTypeColor(_ type: String) -> Color {
+        if type.hasPrefix("Schnell") { return .orange }
+        if type.hasPrefix("Kabellos") { return .teal }
+        return .blue
     }
 
     private func powerColor(_ w: Double?) -> Color {
@@ -638,6 +668,11 @@ struct ContentView: View {
 
     private var sensorsSection: some View {
         Section {
+            NavigationLink {
+                SensorExplorerView()
+            } label: {
+                Label("Sensor-Explorer (Test)", systemImage: "dot.radiowaves.left.and.right")
+            }
             DisclosureGroup("Alle Sensoren (\(monitor.readings.count))", isExpanded: $showAllSensors) {
                 ForEach(monitor.readings.sorted { ($0.usage, $0.name, $0.key) < ($1.usage, $1.name, $1.key) }) { r in
                     HStack {
