@@ -5,6 +5,9 @@ struct HistoryPoint: Codable, Identifiable, Hashable {
     var id: Date { date }
     let date: Date
     let batteryC: Double
+    /// Akkustand in % und ob das iPhone angesteckt war (ab 1.22, für die Verbrauchsanzeige)
+    var level: Double? = nil
+    var plugged: Bool? = nil
 }
 
 final class HistoryStore {
@@ -27,10 +30,10 @@ final class HistoryStore {
 
     /// Fügt einen Punkt hinzu, wenn seit dem letzten mindestens eine Minute vergangen ist.
     @discardableResult
-    func add(_ snapshot: TemperatureSnapshot) -> Bool {
+    func add(_ snapshot: TemperatureSnapshot, level: Double? = nil, plugged: Bool? = nil) -> Bool {
         guard let c = snapshot.batteryC else { return false }
         if let last = points.last, snapshot.date.timeIntervalSince(last.date) < minInterval { return false }
-        points.append(HistoryPoint(date: snapshot.date, batteryC: c))
+        points.append(HistoryPoint(date: snapshot.date, batteryC: c, level: level, plugged: plugged))
         let cutoff = Date().addingTimeInterval(-maxAge)
         if let first = points.first, first.date < cutoff {
             points.removeAll { $0.date < cutoff }

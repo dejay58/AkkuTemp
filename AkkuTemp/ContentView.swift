@@ -65,13 +65,14 @@ struct ContentView: View {
     // MARK: - Kacheln anordnen (lange drücken → verschieben)
 
     enum Tile: String, CaseIterable, Identifiable {
-        case header, details, history, alarm, display, fullCharge, online, cycles, update, about
+        case header, details, history, usage, alarm, display, fullCharge, online, cycles, update, about
         var id: String { rawValue }
         var title: String {
             switch self {
             case .header: return "Akkutemperatur"
             case .details: return "Weitere Werte"
             case .history: return "Verlauf"
+            case .usage: return "Verbrauch"
             case .alarm: return "Alarm"
             case .display: return "Anzeige"
             case .fullCharge: return "Volladungen"
@@ -86,6 +87,7 @@ struct ContentView: View {
             case .header: return "thermometer.medium"
             case .details: return "list.bullet"
             case .history: return "chart.xyaxis.line"
+            case .usage: return "bolt"
             case .alarm: return "bell"
             case .display: return "platter.filled.top.iphone"
             case .fullCharge: return "battery.100percent"
@@ -110,6 +112,7 @@ struct ContentView: View {
         case .header: headerSection.contextMenu { arrangeMenu }
         case .details: detailsSection.contextMenu { arrangeMenu }
         case .history: historySection          // Diagramm: Menü nur an der Min/Ø/Max-Zeile (Wischen bleibt frei)
+        case .usage: usageSection.contextMenu { arrangeMenu }
         case .alarm: alarmSection.contextMenu { arrangeMenu }
         case .display: displaySection.contextMenu { arrangeMenu }
         case .fullCharge: fullChargeSection.contextMenu { arrangeMenu }
@@ -822,8 +825,51 @@ struct ContentView: View {
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
+            // Neustart per stiller Push-Mitteilung braucht die Hintergrundaktualisierung
+            if UIApplication.shared.backgroundRefreshStatus != .available {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                } label: {
+                    Label("Hintergrundaktualisierung ist aus – ohne sie kann der Server AkkuTemp nicht neu starten. Tippen zum Einschalten.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            } else if uploader.pushToken == nil {
+                Text("Neustart per Push: noch nicht angemeldet\(uploader.pushError.map { " (\($0))" } ?? "")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         } header: {
             Text("Online-Ansicht")
+        }
+    }
+
+    // MARK: - Verbrauch (Wh im Akkubetrieb)
+
+    private var usageSection: some View {
+        let cap = PowerMeter.capacityWh(cycles: monitor.cycles)
+        let wins = EnergyUsage.compute(monitor.history, capacityWh: cap)
+        return Section {
+            Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: 6) {
+                ForEach(wins) { w in
+                    GridRow {
+                        Text(w.hours == 1 ? "1 Std." : "\(w.hours) Std.")
+                            .gridColumnAlignment(.leading)
+                            .foregroundStyle(.secondary)
+                        Text(String(format: "%.1f Wh", w.wh).replacingOccurrences(of: ".", with: ","))
+                            .fontWeight(.semibold)
+                        Text(String(format: "%.0f %%", w.percent))
+                            .foregroundStyle(.secondary)
+                        Text(w.averageW.map { String(format: "Ø %.2f W", $0).replacingOccurrences(of: ".", with: ",") } ?? "–")
+                            .foregroundStyle(.secondary)
+                    }
+                    .opacity(w.partial ? 0.55 : 1)
+                }
+            }
+            .font(.subheadline)
+            .monospacedDigit()
+        } header: {
+            Text("Verbrauch im Akkubetrieb")
         }
     }
 

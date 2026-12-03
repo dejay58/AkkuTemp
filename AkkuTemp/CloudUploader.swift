@@ -26,6 +26,8 @@ final class CloudUploader: ObservableObject {
         var cy: Double?
         var la: Double?
         var th: Int?
+        var lp: Int? = nil
+        var cw: Double? = nil
     }
 
     /// Name, unter dem das Gerät auf der Webseite erscheint
@@ -104,7 +106,7 @@ final class CloudUploader: ObservableObject {
     /// Wird bei jeder Messung aufgerufen; speichert höchstens einen Wert pro Minute.
     func record(snapshot s: TemperatureSnapshot, power: PowerReading,
                 level: Float, state: UIDevice.BatteryState, thermal: ProcessInfo.ThermalState,
-                cycles: Double?, lifetimeAvg: Double?) {
+                capacityWh: Double? = nil, cycles: Double?, lifetimeAvg: Double?) {
         guard isConfigured else { return }
         let now = Date()
         guard now.timeIntervalSince(lastSample) >= Self.sampleInterval - 2 else { return }
@@ -146,7 +148,9 @@ final class CloudUploader: ObservableObject {
             ac: power.adapterWatts,
             cy: r(cycles, 10),
             la: r(lifetimeAvg),
-            th: thermal.rawValue
+            th: thermal.rawValue,
+            lp: ProcessInfo.processInfo.isLowPowerModeEnabled ? 1 : nil,
+            cw: r(capacityWh)
         )
         queue.append(rec)
         if queue.count > Self.maxQueue { queue.removeFirst(queue.count - Self.maxQueue) }
@@ -162,8 +166,9 @@ final class CloudUploader: ObservableObject {
         let batch = Array(queue.prefix(Self.batchSize))
         let lastT = batch.last?.t ?? 0
 
-        struct Device: Encodable { let id: String; let name: String; let model: String; let app: String; let push: String? }
-        struct Body: Encodable { let key: String; let device: Device; let records: [Record] }
+        struct Device: Encodable { let id: String; let name: String; let model: String; let app: String; let push: String?; let br: String }
+        struct Body: Encodable { let key: String; let device: Device; let records: [Record]; let ev: [DiagLog.Event] }
+        let events = DiagLog.shared.pending()
         let app = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
         var req = URLRequest(url: Self.endpoint)
         req.httpMethod = "POST"
@@ -171,8 +176,9 @@ final class CloudUploader: ObservableObject {
         req.httpBody = try? JSONEncoder().encode(Body(key: key,
                                                          device: Device(id: deviceID, name: effectiveName,
                                                                         model: PowerMeter.modelIdentifier, app: app,
-                                                                        push: pushToken),
-                                                         records: batch))
+                                                                        push: pushToken,
+                                                                        br: DiagLog.backgroundRefreshText),
+                                                         records: batch, ev: events))
 
         endBackgroundTask()
         bgTask = UIApplication.shared.beginBackgroundTask(withName: "AkkuTempUpload") { [weak self] in
@@ -187,6 +193,7 @@ final class CloudUploader: ObservableObject {
                 guard let self else { return }
                 self.inFlight = false
                 if ok {
+                    DiagLog.shared.markSent(events.count)
                     self.queue.removeAll { $0.t <= lastT }
                     self.pending = self.queue.count
                     self.lastSuccess = Date()

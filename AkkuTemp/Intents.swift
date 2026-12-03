@@ -21,6 +21,7 @@ struct GetBatteryTemperatureIntent: AppIntent {
         guard let result = SensorAnalysis.readNow(), let c = result.snapshot.batteryC else {
             throw NoSensorError()
         }
+        DiagLog.shared.log("Kurzbefehl: Akkutemperatur abrufen")
         SharedStore.saveSnapshot(result.snapshot)
         HistoryStore.shared.add(result.snapshot)
         AlarmManager.shared.evaluate(c, isForeground: false)
@@ -47,6 +48,7 @@ struct RestartLiveActivityIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        DiagLog.shared.log("Kurzbefehl: Dynamic Island auffrischen")
         // War AkkuTemp beendet, läuft die Messung (und der Upload) ab jetzt wieder im Hintergrund
         _ = TemperatureMonitor.shared
         guard let result = SensorAnalysis.readNow() else {

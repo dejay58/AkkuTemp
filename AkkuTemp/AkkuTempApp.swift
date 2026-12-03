@@ -36,6 +36,15 @@ struct AkkuTempApp: App {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        DiagLog.shared.start()
+        var why: [String] = []
+        if launchOptions?[.location] != nil { why.append("Ortswechsel") }
+        if launchOptions?[.remoteNotification] != nil { why.append("Push") }
+        let background = application.applicationState == .background
+        DiagLog.shared.log("App gestartet" + (background ? " im Hintergrund" : "")
+                           + (why.isEmpty ? "" : " durch " + why.joined(separator: "/"))
+                           + " · Hintergrundaktualisierung \(DiagLog.backgroundRefreshText)"
+                           + (ProcessInfo.processInfo.isLowPowerModeEnabled ? " · Stromsparmodus" : ""))
         MainActor.assumeIsolated { _ = TemperatureMonitor.shared }
         // Für stille Push-Mitteilungen vom Server (Neustart, falls keine Daten mehr ankommen)
         application.registerForRemoteNotifications()
@@ -47,6 +56,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         MainActor.assumeIsolated { CloudUploader.shared.pushToken = hex }
     }
 
+    func applicationWillTerminate(_ application: UIApplication) {
+        DiagLog.shared.log("App wird beendet")
+    }
+
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        DiagLog.shared.log("Speicherwarnung")
+    }
+
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         MainActor.assumeIsolated { CloudUploader.shared.pushError = error.localizedDescription }
     }
@@ -56,6 +73,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        DiagLog.shared.log("Stiller Push empfangen (\(application.applicationState == .background ? "Hintergrund" : "Vordergrund"))")
         Task { @MainActor in
             let monitor = TemperatureMonitor.shared
             monitor.tick()

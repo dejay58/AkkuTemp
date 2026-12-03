@@ -136,6 +136,7 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
+        DiagLog.shared.log("100-m-Bereich verlassen")
         Task { @MainActor in self.updateFence() }
     }
 
@@ -145,6 +146,7 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
 
     nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
         // nur zum Aufwecken
+        DiagLog.shared.log(visit.departureDate == .distantFuture ? "Ort angekommen" : "Ort verlassen")
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

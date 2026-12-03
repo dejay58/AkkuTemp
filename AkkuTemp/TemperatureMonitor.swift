@@ -190,13 +190,16 @@ final class TemperatureMonitor: ObservableObject {
         }
         if isForeground { readings = result.readings }
 
-        if HistoryStore.shared.add(result.snapshot) {
+        if HistoryStore.shared.add(result.snapshot,
+                                   level: batteryLevel >= 0 ? Double(batteryLevel) * 100 : nil,
+                                   plugged: batteryState == .unknown ? nil : plugged) {
             history = HistoryStore.shared.points
         }
         AlarmManager.shared.evaluate(result.snapshot.batteryC, isForeground: isForeground)
         publish(result.snapshot)
         CloudUploader.shared.record(snapshot: result.snapshot, power: power, level: batteryLevel,
                                     state: batteryState, thermal: thermalState,
+                                    capacityWh: PowerMeter.capacityWh(cycles: cycles),
                                     cycles: CycleEstimator.shared.estimate(cycles: cycles)?.value,
                                     lifetimeAvg: TempStats.shared.lifetimeAverage(
                                         cycles: cycles, hoursPerCycle: CycleEstimator.shared.hoursPerCycle)?.value)
