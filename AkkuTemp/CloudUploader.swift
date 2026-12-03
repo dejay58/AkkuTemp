@@ -28,6 +28,7 @@ final class CloudUploader: ObservableObject {
         var th: Int?
         var lp: Int? = nil
         var cw: Double? = nil
+        var soh: Int? = nil
     }
 
     /// Name, unter dem das Gerät auf der Webseite erscheint
@@ -106,7 +107,7 @@ final class CloudUploader: ObservableObject {
     /// Wird bei jeder Messung aufgerufen; speichert höchstens einen Wert pro Minute.
     func record(snapshot s: TemperatureSnapshot, power: PowerReading,
                 level: Float, state: UIDevice.BatteryState, thermal: ProcessInfo.ThermalState,
-                capacityWh: Double? = nil, cycles: Double?, lifetimeAvg: Double?) {
+                capacityWh: Double? = nil, soh: Int? = nil, cycles: Double?, lifetimeAvg: Double?) {
         guard isConfigured else { return }
         let now = Date()
         guard now.timeIntervalSince(lastSample) >= Self.sampleInterval - 2 else { return }
@@ -150,7 +151,8 @@ final class CloudUploader: ObservableObject {
             la: r(lifetimeAvg),
             th: thermal.rawValue,
             lp: ProcessInfo.processInfo.isLowPowerModeEnabled ? 1 : nil,
-            cw: r(capacityWh)
+            cw: r(capacityWh),
+            soh: soh
         )
         queue.append(rec)
         if queue.count > Self.maxQueue { queue.removeFirst(queue.count - Self.maxQueue) }

@@ -20,6 +20,9 @@ final class UpdateChecker: ObservableObject {
     @Published private(set) var isChecking = false
     @Published private(set) var lastCheck: Date? = UserDefaults.standard.object(forKey: "update.lastCheck") as? Date
     @Published private(set) var lastError: String?
+    /// Hinweis „Neues Update verfügbar“ beim Öffnen der App
+    @Published var showPrompt = false
+    private var lastOpenCheck: Date = .distantPast
 
     private var notifiedBuild: Int = UserDefaults.standard.integer(forKey: "update.notifiedBuild")
 
@@ -52,6 +55,18 @@ final class UpdateChecker: ObservableObject {
     func checkIfDue(minInterval: TimeInterval = 3 * 3600) {
         if let last = lastCheck, Date().timeIntervalSince(last) < minInterval { return }
         Task { await check() }
+    }
+
+    /// Bei jedem Öffnen der App kurz prüfen; gibt es ein Update, einmal pro Öffnen nachfragen.
+    func checkOnOpen() {
+        guard Date().timeIntervalSince(lastOpenCheck) > 20 else { return }
+        lastOpenCheck = Date()
+        Task {
+            await check()
+            if available != nil, !isInstalling, UIApplication.shared.applicationState == .active {
+                showPrompt = true
+            }
+        }
     }
 
     func check() async {

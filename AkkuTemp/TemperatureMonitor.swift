@@ -119,7 +119,7 @@ final class TemperatureMonitor: ObservableObject {
             reschedule()
             if autoLiveActivity { ensureFreshLiveActivity(startIfMissing: true) }
             liveActivityActive = LiveActivityManager.shared.isActive
-            UpdateChecker.shared.checkIfDue()
+            UpdateChecker.shared.checkOnOpen()
             AlarmManager.shared.refreshNotificationSettings()
         case .background:
             isForeground = false
@@ -200,6 +200,7 @@ final class TemperatureMonitor: ObservableObject {
         CloudUploader.shared.record(snapshot: result.snapshot, power: power, level: batteryLevel,
                                     state: batteryState, thermal: thermalState,
                                     capacityWh: PowerMeter.capacityWh(cycles: cycles),
+                                    soh: cycles?.maximumCapacityPercent,
                                     cycles: CycleEstimator.shared.estimate(cycles: cycles)?.value,
                                     lifetimeAvg: TempStats.shared.lifetimeAverage(
                                         cycles: cycles, hoursPerCycle: CycleEstimator.shared.hoursPerCycle)?.value)

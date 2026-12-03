@@ -60,6 +60,14 @@ struct ContentView: View {
                 Text(monitor.lastError ?? "")
             }
         }
+        .alert("Neues Update verfügbar", isPresented: $updater.showPrompt) {
+            Button("Jetzt installieren") { updater.install() }
+            Button("Später", role: .cancel) {}
+        } message: {
+            if let r = updater.available {
+                Text("Version \(r.version) (Build \(r.build))\(r.notes.map { "\n\($0)" } ?? "")\n\nInstalliert ist Version \(updater.currentVersion) (Build \(updater.currentBuild)).")
+            }
+        }
     }
 
     // MARK: - Kacheln anordnen (lange drücken → verschieben)
