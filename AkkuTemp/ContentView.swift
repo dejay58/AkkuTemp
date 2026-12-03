@@ -847,7 +847,7 @@ struct ContentView: View {
             }
             if let c = monitor.cycles {
                 LabeledContent("Ladezyklen (Datei)", value: c.cycleCount.map(String.init) ?? "–")
-                LabeledContent("Maximale Kapazität", value: c.maximumCapacityPercent.map { "\($0) %" } ?? "–")
+                LabeledContent("SOH", value: c.maximumCapacityPercent.map { "\($0) %" } ?? "–")
                 if let n = c.nominalChargeCapacity {
                     LabeledContent("Nennkapazität aktuell", value: "\(n) mAh")
                 }
