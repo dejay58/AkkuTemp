@@ -284,6 +284,19 @@ enum SharedStore {
     static func saveCycles(_ c: CycleInfo) { save(c, account: "cycles") }
     static func loadCycles() -> CycleInfo? { load(account: "cycles") }
 
+    /// Zugangsdaten + Zeitpunkt des letzten Uploads – damit das Widget einspringen kann,
+    /// wenn die App von iOS beendet oder eingefroren wurde.
+    struct UploadConfig: Codable {
+        var id: String
+        var name: String
+        var model: String
+        var app: String
+        var key: String
+        var lastUpload: Date
+    }
+    static func saveUploadConfig(_ c: UploadConfig) { save(c, account: "upload") }
+    static func loadUploadConfig() -> UploadConfig? { load(account: "upload") }
+
     private static func baseQuery(account: String) -> [String: Any] {
         var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

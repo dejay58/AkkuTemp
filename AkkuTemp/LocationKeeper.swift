@@ -17,6 +17,10 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
     private let fenceManager = CLLocationManager()
     private static let fenceID = "akkutemp.fence"
     static let fenceRadius: CLLocationDistance = 100
+    /// iOS-17-Hintergrundsitzung: hält die App ausdrücklich „in Benutzung“, auch wenn sie im
+    /// Hintergrund gestartet wurde (Kurzbefehl, Push, Ortswechsel).
+    private var bgSession: CLBackgroundActivitySession?
+    private var lastFenceLog: Date = .distantPast
     @Published private(set) var status: CLAuthorizationStatus = .notDetermined
     private(set) var isRunning = false
     private var wanted = false
@@ -58,6 +62,8 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
         manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
+        bgSession?.invalidate()
+        bgSession = nil
         for r in fenceManager.monitoredRegions where r.identifier == Self.fenceID { fenceManager.stopMonitoring(for: r) }
         manager.allowsBackgroundLocationUpdates = false
         isRunning = false
@@ -72,6 +78,7 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = false
         manager.startUpdatingLocation()
+        if bgSession == nil { bgSession = CLBackgroundActivitySession() }
         // Falls iOS die App beendet (Speicher, Update): bei Ortswechsel (~500 m) oder Ankunft/Abfahrt
         // startet iOS sie automatisch im Hintergrund neu – nur mit Standortfreigabe „Immer“.
         if manager.authorizationStatus == .authorizedAlways {
@@ -80,6 +87,18 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
         }
         isRunning = true
         updateFence()
+    }
+
+    /// Standortdienst neu anstoßen – z. B. nachdem ein Kurzbefehl lief oder die App eingefroren war.
+    func reassert() {
+        guard wanted, isAuthorized else { return }
+        bgSession?.invalidate()
+        bgSession = CLBackgroundActivitySession()
+        manager.allowsBackgroundLocationUpdates = true
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.stopUpdatingLocation()
+        manager.startUpdatingLocation()
+        isRunning = true
     }
 
     // MARK: Geofence (100 m)
@@ -136,8 +155,16 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
-        DiagLog.shared.log("100-m-Bereich verlassen")
-        Task { @MainActor in self.updateFence() }
+        // iOS meldet Regionen an alle Manager – nur den Geofence-Manager beachten
+        let id = ObjectIdentifier(manager)
+        Task { @MainActor in
+            guard id == ObjectIdentifier(self.fenceManager) else { return }
+            if Date().timeIntervalSince(self.lastFenceLog) > 600 {
+                self.lastFenceLog = Date()
+                DiagLog.shared.log("100-m-Bereich verlassen")
+            }
+            self.updateFence()
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
@@ -146,7 +173,12 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
 
     nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
         // nur zum Aufwecken
-        DiagLog.shared.log(visit.departureDate == .distantFuture ? "Ort angekommen" : "Ort verlassen")
+        let id = ObjectIdentifier(manager)
+        let text = visit.departureDate == .distantFuture ? "Ort angekommen" : "Ort verlassen"
+        Task { @MainActor in
+            guard id == ObjectIdentifier(self.manager) else { return }
+            DiagLog.shared.log(text)
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

@@ -72,6 +72,7 @@ final class TemperatureMonitor: ObservableObject {
     private var lastWidgetReload: Date = .distantPast
     private var lastWidgetTemp: Double?
     private var lastSharedSave: Date = .distantPast
+    private var lastTickAt: Date?
 
     private var interval: TimeInterval { isForeground ? 2 : backgroundInterval }
 
@@ -115,6 +116,7 @@ final class TemperatureMonitor: ObservableObject {
         switch phase {
         case .active:
             isForeground = true
+            LocationKeeper.shared.reassert()
             tick()
             reschedule()
             if autoLiveActivity { ensureFreshLiveActivity(startIfMissing: true) }
@@ -153,6 +155,13 @@ final class TemperatureMonitor: ObservableObject {
     // MARK: Messung
 
     func tick() {
+        // Lange keine Messung, obwohl die App lief? → sie war eingefroren. Protokollieren und neu anstoßen.
+        let nowTick = Date()
+        if let last = lastTickAt, !isForeground, backgroundMode, nowTick.timeIntervalSince(last) > 180 {
+            DiagLog.shared.log("Messung fortgesetzt nach \(Int(nowTick.timeIntervalSince(last) / 60)) Min. Pause (App war eingefroren)")
+            LocationKeeper.shared.reassert()
+        }
+        lastTickAt = nowTick
         let device = UIDevice.current
         batteryLevel = device.batteryLevel
         batteryState = device.batteryState

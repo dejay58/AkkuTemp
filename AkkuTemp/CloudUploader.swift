@@ -196,6 +196,9 @@ final class CloudUploader: ObservableObject {
                 self.inFlight = false
                 if ok {
                     DiagLog.shared.markSent(events.count)
+                    SharedStore.saveUploadConfig(.init(id: self.deviceID, name: self.effectiveName,
+                                                       model: PowerMeter.modelIdentifier, app: app,
+                                                       key: self.key, lastUpload: Date()))
                     self.queue.removeAll { $0.t <= lastT }
                     self.pending = self.queue.count
                     self.lastSuccess = Date()

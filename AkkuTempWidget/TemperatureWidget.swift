@@ -29,7 +29,13 @@ struct TempProvider: TimelineProvider {
         // iOS entscheidet selbst, wie oft Widgets neu geladen werden (Budget meist ca. alle 15 Min).
         // Häufiger geht es, wenn die App (z. B. im Hintergrund-Modus) neu laden lässt.
         let next = Date().addingTimeInterval(5 * 60)
-        completion(Timeline(entries: [entry], policy: .after(next)))
+        let timeline = Timeline(entries: [entry], policy: .after(next))
+        // Läuft die App gerade nicht, lädt das Widget selbst einen Messwert hoch (füllt Lücken)
+        if entry.isLive, let s = entry.snapshot {
+            WidgetUploader.uploadIfAppIsSilent(s) { completion(timeline) }
+        } else {
+            completion(timeline)
+        }
     }
 
     private func makeEntry() -> TempEntry {

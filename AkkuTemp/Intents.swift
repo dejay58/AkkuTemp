@@ -60,6 +60,11 @@ struct RestartLiveActivityIntent: LiveActivityIntent {
         try await LiveActivityManager.shared.restart(with: result.snapshot)
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["akkutemp.island"])
         WidgetCenter.shared.reloadAllTimelines()
+        // Nach dem Kurzbefehl friert iOS die App sonst manchmal ein (v. a. nachts):
+        // Standortdienst und Hintergrundsitzung ausdrücklich neu anstoßen und gleich messen.
+        LocationKeeper.shared.reassert()
+        TemperatureMonitor.shared.tick()
+        DiagLog.shared.log("Kurzbefehl fertig – Hintergrundbetrieb neu angestoßen")
         return .result()
     }
 }

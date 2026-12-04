@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         DiagLog.shared.log("Stiller Push empfangen (\(application.applicationState == .background ? "Hintergrund" : "Vordergrund"))")
         Task { @MainActor in
             let monitor = TemperatureMonitor.shared
+            LocationKeeper.shared.reassert()
             monitor.tick()
             CloudUploader.shared.flush()
             try? await Task.sleep(nanoseconds: 8_000_000_000)
