@@ -169,7 +169,7 @@ final class CloudUploader: ObservableObject {
         let lastT = batch.last?.t ?? 0
 
         struct Device: Encodable { let id: String; let name: String; let model: String; let app: String; let push: String?; let br: String }
-        struct Body: Encodable { let key: String; let device: Device; let records: [Record]; let ev: [DiagLog.Event] }
+        struct Body: Encodable { let key: String; let device: Device; let records: [Record]; let ev: [DiagLog.Event]; let stats: TempStats.Export }
         let events = DiagLog.shared.pending()
         let app = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
         var req = URLRequest(url: Self.endpoint)
@@ -180,7 +180,7 @@ final class CloudUploader: ObservableObject {
                                                                         model: PowerMeter.modelIdentifier, app: app,
                                                                         push: pushToken,
                                                                         br: DiagLog.backgroundRefreshText),
-                                                         records: batch, ev: events))
+                                                         records: batch, ev: events, stats: TempStats.shared.export()))
 
         endBackgroundTask()
         bgTask = UIApplication.shared.beginBackgroundTask(withName: "AkkuTempUpload") { [weak self] in

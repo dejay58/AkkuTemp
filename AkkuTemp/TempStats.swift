@@ -214,4 +214,28 @@ final class TempStats: ObservableObject {
 
     /// Rekordwerte seit Beginn
     func allTime(_ f: Field) -> Range? { store.records[f.rawValue] }
+
+    /// Für die Webseite: genau die Werte, die die App anzeigt
+    struct Export: Encodable {
+        let h24: [String: [Double]]                 // [min, max, minT, maxT]
+        let rec: [String: [String: Double]]         // min, minT, max, maxT
+        let avg24: Double?
+        let t: Int
+    }
+
+    func export() -> Export {
+        func r(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+        var h24: [String: [Double]] = [:]
+        var rec: [String: [String: Double]] = [:]
+        for f in Field.allCases {
+            if let x = last24h(f) {
+                h24[f.rawValue] = [r(x.min), r(x.max), x.minDate.timeIntervalSince1970.rounded(), x.maxDate.timeIntervalSince1970.rounded()]
+            }
+            if let x = allTime(f) {
+                rec[f.rawValue] = ["min": r(x.min), "minT": x.minDate.timeIntervalSince1970.rounded(),
+                                   "max": r(x.max), "maxT": x.maxDate.timeIntervalSince1970.rounded()]
+            }
+        }
+        return Export(h24: h24, rec: rec, avg24: average24h(.battery).map(r), t: Int(Date().timeIntervalSince1970))
+    }
 }
