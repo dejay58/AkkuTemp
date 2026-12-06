@@ -339,8 +339,9 @@ struct ContentView: View {
         Section {
             VStack(spacing: 12) {
                 let c = monitor.snapshot?.batteryC
+                let frozen = (c ?? 1) < 0
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "thermometer.medium")
+                    Image(systemName: frozen ? "snowflake" : "thermometer.medium")
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(Fmt.color(c))
                     Text(Fmt.temp(c))
@@ -348,7 +349,26 @@ struct ContentView: View {
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .animation(.default, value: c)
+                        .foregroundStyle(frozen ? Color.cyan : Color.primary)
                 }
+                // Unter 0°: Anzeige blinkt, rundherum hängen Eiszapfen
+                .phaseAnimator(frozen ? [1.0, 0.2] : [1.0]) { content, phase in
+                    content.opacity(phase)
+                } animation: { _ in .easeInOut(duration: 0.55) }
+                .padding(.horizontal, frozen ? 14 : 0)
+                .padding(.vertical, frozen ? 6 : 0)
+                .background {
+                    if frozen {
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(LinearGradient(colors: [.white.opacity(0.9), .cyan.opacity(0.6)],
+                                                         startPoint: .top, endPoint: .bottom), lineWidth: 2)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(Color.cyan.opacity(0.08)))
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if frozen { IcicleRow(seed: 3).frame(height: 22).offset(y: 22).padding(.horizontal, 10) }
+                }
+                .padding(.bottom, frozen ? 16 : 0)
                 Text(Fmt.verdict(c))
                     .font(.headline)
                     .foregroundStyle(Fmt.color(c))
@@ -381,6 +401,12 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
+            .padding(.top, (monitor.snapshot?.batteryC ?? 1) < 0 ? 22 : 0)
+            .overlay(alignment: .top) {
+                if (monitor.snapshot?.batteryC ?? 1) < 0 {
+                    IcicleRow(seed: 0).frame(height: 30).padding(.top, -6)
+                }
+            }
         }
     }
 
@@ -678,6 +704,53 @@ struct ContentView: View {
         return candidates.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
     }
 
+    // MARK: Farbige Kurve
+
+    struct ChartPt: Identifiable { let id: Int; let date: Date; let c: Double }
+    struct ColorSegment: Identifiable { let id: Int; let color: Color; let points: [ChartPt] }
+
+    /// Grenzen wie bei Fmt.color: unter 15 kalt, 35 warm, 38 heiß, 42 sehr heiß
+    private static let colorBounds: [Double] = [15, 35, 38, 42]
+
+    private static func zone(_ c: Double) -> Int { colorBounds.filter { c >= $0 }.count }
+
+    /// Zerlegt den Verlauf in einfarbige Abschnitte; beim Überschreiten einer Grenze wird der
+    /// Schnittpunkt eingefügt, damit die Linie ohne Lücke die Farbe wechselt.
+    static func colorSegments(_ pts: [HistoryPoint]) -> [ColorSegment] {
+        guard let first = pts.first else { return [] }
+        var segs: [ColorSegment] = []
+        var cur: [ChartPt] = []
+        var n = 0
+        var curZone = zone(first.batteryC)
+        func push(_ d: Date, _ c: Double) { cur.append(ChartPt(id: n, date: d, c: c)); n += 1 }
+        func close(next zone: Int) {
+            let sample: [Double] = [10, 25, 36, 40, 50]   // ein Wert je Farbbereich
+            if cur.count >= 2 { segs.append(ColorSegment(id: segs.count, color: Fmt.color(sample[curZone]), points: cur)) }
+            cur = []; curZone = zone
+        }
+        push(first.date, first.batteryC)
+        for (a, b) in zip(pts, pts.dropFirst()) {
+            let zb = zone(b.batteryC)
+            if zb != curZone {
+                // alle überschrittenen Grenzen der Reihe nach
+                let up = zb > curZone
+                var z = curZone
+                while z != zb {
+                    let bound = colorBounds[up ? z : z - 1]
+                    let f = (bound - a.batteryC) / (b.batteryC - a.batteryC)
+                    let t = a.date.addingTimeInterval(b.date.timeIntervalSince(a.date) * min(max(f, 0), 1))
+                    push(t, bound)
+                    z += up ? 1 : -1
+                    close(next: z)
+                    push(t, bound)
+                }
+            }
+            push(b.date, b.batteryC)
+        }
+        close(next: curZone)
+        return segs
+    }
+
     private var historySection: some View {
         Section {
             Picker("Zeitraum", selection: $range) {
@@ -715,17 +788,22 @@ struct ContentView: View {
                 .frame(height: 22)
 
                 Chart {
-                    ForEach(pts) { p in
-                        LineMark(x: .value("Zeit", p.date), y: .value("°C", p.batteryC))
-                            .interpolationMethod(.monotone)
-                            .foregroundStyle(.orange)
+                    // Kurve in den Farben der Temperaturanzeige (an den Grenzen exakt umgefärbt)
+                    ForEach(Self.colorSegments(pts)) { seg in
+                        ForEach(seg.points) { p in
+                            LineMark(x: .value("Zeit", p.date), y: .value("°C", p.c),
+                                     series: .value("Abschnitt", seg.id))
+                                .interpolationMethod(.linear)
+                                .foregroundStyle(seg.color)
+                                .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                        }
                     }
                     if let sel = selected {
                         RuleMark(x: .value("Auswahl", sel.date))
                             .foregroundStyle(Color.gray.opacity(0.6))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         PointMark(x: .value("Zeit", sel.date), y: .value("°C", sel.batteryC))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Fmt.color(sel.batteryC))
                             .symbolSize(70)
                     }
                 }
