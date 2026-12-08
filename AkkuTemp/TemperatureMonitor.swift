@@ -74,7 +74,33 @@ final class TemperatureMonitor: ObservableObject {
     private var lastSharedSave: Date = .distantPast
     private var lastTickAt: Date?
 
-    private var interval: TimeInterval { isForeground ? 2 : backgroundInterval }
+    private var scheduledInterval: TimeInterval = 0
+    /// Bildschirm gesperrt (geschützte Daten nicht verfügbar)
+    private var isLocked = false
+
+    private static func isNight(_ d: Date = Date()) -> Bool { Calendar.current.component(.hour, from: d) < 6 }
+
+    /// Tatsächlicher Messtakt: im Vordergrund 2 s. Im Hintergrund das eingestellte Intervall,
+    /// bei gesperrtem Bildschirm ×2, nachts (0–6 Uhr) ×10; im Stromsparmodus mindestens 2 Min.
+    private var interval: TimeInterval {
+        if isForeground { return 2 }
+        let factor: Double = Self.isNight() ? 10 : (isLocked ? 2 : 1)
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        return max(backgroundInterval * factor, lowPower ? 120 : 0)
+    }
+
+    /// Kurzbeschreibung für die Einstellungen, z. B. „alle 5 Min. · Nacht“
+    var effectiveIntervalText: String {
+        let wasFG = isForeground
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let factor: Double = Self.isNight() ? 10 : (isLocked && !wasFG ? 2 : 1)
+        let v = max(backgroundInterval * factor, lowPower ? 120 : 0)
+        let t = v < 60 ? "\(Int(v)) Sek." : (v.truncatingRemainder(dividingBy: 60) == 0 ? "\(Int(v / 60)) Min." : String(format: "%.1f Min.", v / 60))
+        var why: [String] = []
+        if Self.isNight() { why.append("Nacht ÷10") } else if isLocked && !wasFG { why.append("gesperrt ÷2") }
+        if lowPower && v == 120 { why.append("Stromsparmodus") }
+        return "alle \(t)" + (why.isEmpty ? "" : " · " + why.joined(separator: " · "))
+    }
 
     private init() {
         // Beim Start im Hintergrund (z. B. von iOS nach Ortswechsel neu gestartet) nicht im 2-s-Takt messen
@@ -86,6 +112,17 @@ final class TemperatureMonitor: ObservableObject {
         NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.thermalState = ProcessInfo.processInfo.thermalState }
+        }
+        isLocked = !UIApplication.shared.isProtectedDataAvailable
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.isLocked = true; self?.rescheduleIfNeeded() }
+        }
+        nc.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.isLocked = false; self?.rescheduleIfNeeded() }
+        }
+        nc.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.rescheduleIfNeeded() }
         }
         LocationKeeper.shared.onChange = { [weak self] in self?.applyBackgroundKeepers() }
         applyBackgroundKeepers()
@@ -123,6 +160,8 @@ final class TemperatureMonitor: ObservableObject {
             liveActivityActive = LiveActivityManager.shared.isActive
             UpdateChecker.shared.checkOnOpen()
             AlarmManager.shared.refreshNotificationSettings()
+            isLocked = false
+            CloudUploader.shared.flush()   // beim Öffnen sofort aktuelle Werte an die Website
         case .background:
             isForeground = false
             CycleEstimator.shared.save()
@@ -144,6 +183,8 @@ final class TemperatureMonitor: ObservableObject {
         timer = nil
         // Im Hintergrund nur weiter messen, wenn der Hintergrund-Modus aktiv ist
         guard isForeground || backgroundMode else { return }
+        let interval = self.interval
+        scheduledInterval = interval
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -152,12 +193,19 @@ final class TemperatureMonitor: ObservableObject {
         timer = t
     }
 
+    /// Takt neu setzen, wenn sich Sperre, Stromsparmodus oder Tageszeit (0/6 Uhr) geändert haben
+    private func rescheduleIfNeeded() {
+        guard timer != nil, abs(interval - scheduledInterval) > 0.5 else { return }
+        reschedule()
+    }
+
     // MARK: Messung
 
     func tick() {
         // Lange keine Messung, obwohl die App lief? → sie war eingefroren. Protokollieren und neu anstoßen.
         let nowTick = Date()
-        if let last = lastTickAt, !isForeground, backgroundMode, nowTick.timeIntervalSince(last) > 180 {
+        if let last = lastTickAt, !isForeground, backgroundMode,
+           nowTick.timeIntervalSince(last) > max(180, scheduledInterval * 1.5 + 60) {
             DiagLog.shared.log("Messung fortgesetzt nach \(Int(nowTick.timeIntervalSince(last) / 60)) Min. Pause (App war eingefroren)")
             LocationKeeper.shared.reassert()
         }
@@ -220,6 +268,7 @@ final class TemperatureMonitor: ObservableObject {
             checkIslandExpiry()
         }
         if !isForeground { UpdateChecker.shared.checkIfDue(minInterval: 6 * 3600) }
+        rescheduleIfNeeded()
     }
 
     /// Verteilt den Messwert an Widget (Keychain + Reload) und Live-Aktivität – gedrosselt.
@@ -233,7 +282,7 @@ final class TemperatureMonitor: ObservableObject {
         // Widget-Neuladen: sobald sich der angezeigte Wert (0,1 °C) ändert – höchstens im
         // eingestellten Intervall (mind. 30 s) –, sonst spätestens alle 5 Minuten.
         let changed = abs((s.batteryC ?? 0) - (lastWidgetTemp ?? -100)) >= 0.1
-        let minGap: TimeInterval = changed ? max(30, isForeground ? 30 : backgroundInterval) : 300
+        let minGap: TimeInterval = changed ? max(30, isForeground ? 30 : interval) : 300
         if now.timeIntervalSince(lastWidgetReload) >= minGap {
             SharedStore.saveSnapshot(s)
             WidgetCenter.shared.reloadAllTimelines()

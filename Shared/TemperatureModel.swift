@@ -293,6 +293,8 @@ enum SharedStore {
         var app: String
         var key: String
         var lastUpload: Date
+        /// Geplanter Upload-Abstand der App (s) – das Widget springt erst danach ein
+        var uploadInterval: Double? = nil
     }
     static func saveUploadConfig(_ c: UploadConfig) { save(c, account: "upload") }
     static func loadUploadConfig() -> UploadConfig? { load(account: "upload") }

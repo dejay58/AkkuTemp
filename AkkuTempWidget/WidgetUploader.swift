@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// Ersatz-Upload aus dem Widget: Hat die App seit über 4 Minuten nichts gesendet
+/// Ersatz-Upload aus dem Widget: Hat die App 10 Min. länger als geplant nichts gesendet
 /// (von iOS beendet oder eingefroren), schickt das Widget beim Neuladen selbst einen Messwert.
 enum WidgetUploader {
     private static let endpoint = URL(string: "https://ki.dronepix.at/iPhoneAkku/ingest.php")!
@@ -18,7 +18,7 @@ enum WidgetUploader {
 
     static func uploadIfAppIsSilent(_ snap: TemperatureSnapshot, done: @escaping () -> Void) {
         guard var cfg = SharedStore.loadUploadConfig(), !cfg.key.isEmpty,
-              Date().timeIntervalSince(cfg.lastUpload) > 240 else { done(); return }
+              Date().timeIntervalSince(cfg.lastUpload) > (cfg.uploadInterval ?? 240) + 600 else { done(); return }
         func r(_ v: Double?) -> Double? { v.map { ($0 * 100).rounded() / 100 } }
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel

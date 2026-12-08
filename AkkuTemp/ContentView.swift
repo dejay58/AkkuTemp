@@ -647,6 +647,12 @@ struct ContentView: View {
                 } label: {
                     Label("Aktualisierung im Hintergrund", systemImage: "timer")
                 }
+                LabeledContent {
+                    Text(monitor.effectiveIntervalText).monospacedDigit()
+                } label: {
+                    Label("Gerade im Hintergrund", systemImage: "gauge.with.dots.needle.33percent")
+                }
+                .font(.subheadline)
                 if location.isDenied {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -907,7 +913,7 @@ struct ContentView: View {
                     Text("Fehler: \(err)\(uploader.pending > 1 ? " · \(uploader.pending) Werte warten" : "")")
                         .font(.caption).foregroundStyle(.orange)
                 } else if let last = uploader.lastSuccess {
-                    Text("Zuletzt gesendet: \(last.formatted(date: .omitted, time: .shortened))")
+                    Text("Zuletzt gesendet: \(last.formatted(date: .omitted, time: .shortened)) · Upload \(uploader.uploadIntervalText)")
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 }
             }

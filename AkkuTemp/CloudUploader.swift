@@ -1,8 +1,10 @@
 import Foundation
 import UIKit
+import Network
 
-/// Lädt einmal pro Minute einen Messwert auf ki.dronepix.at/iPhoneAkku hoch.
-/// Ohne Netz werden die Werte gesammelt (max. 3 Tage) und später gebündelt nachgeschickt.
+/// Speichert einen Messwert pro Minute und schickt die gesammelten Werte gebündelt
+/// auf ki.dronepix.at/iPhoneAkku: über WLAN alle 5 Min., über Mobilfunk alle 30 Min.,
+/// im Stromsparmodus alle 60 Min. Ohne Netz werden die Werte gesammelt (max. 3 Tage).
 @MainActor
 final class CloudUploader: ObservableObject {
     static let shared = CloudUploader()
@@ -72,6 +74,22 @@ final class CloudUploader: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var pending = 0
 
+    /// Aktuelles Netz (WLAN/LAN = nicht „teuer“)
+    @Published private(set) var onWiFi = false
+    private let pathMonitor = NWPathMonitor()
+    private var lastAttempt: Date = .distantPast
+    private var lastPlanned: TimeInterval = 300
+
+    /// Geplanter Abstand zwischen zwei Uploads
+    var uploadInterval: TimeInterval {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return 3600 }
+        return onWiFi ? 300 : 1800
+    }
+    var uploadIntervalText: String {
+        let why = ProcessInfo.processInfo.isLowPowerModeEnabled ? "Stromsparmodus" : (onWiFi ? "WLAN" : "Mobilfunk")
+        return "alle \(Int(uploadInterval / 60)) Min. · \(why)"
+    }
+
     private var queue: [Record] = []
     private var lastSample: Date = .distantPast
     private var inFlight = false
@@ -102,6 +120,33 @@ final class CloudUploader: ObservableObject {
             queue = saved
         }
         pending = queue.count
+        lastAttempt = lastSuccess ?? .distantPast
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let wifi = path.status == .satisfied && !path.isExpensive
+            Task { @MainActor in self?.networkChanged(wifi: wifi) }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "akkutemp.path"))
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.planChanged() }
+        }
+    }
+
+    private func networkChanged(wifi: Bool) {
+        guard wifi != onWiFi else { return }
+        onWiFi = wifi
+        planChanged()
+    }
+
+    /// Wird der Abstand länger (z. B. WLAN → Mobilfunk), einmal sofort senden,
+    /// damit der Server-Wächter den neuen Takt kennt und keine Fehlalarme schickt.
+    private func planChanged() {
+        let planned = uploadInterval
+        if planned > lastPlanned, !queue.isEmpty { flush() }
+        lastPlanned = planned
+    }
+
+    private func flushIfDue() {
+        if Date().timeIntervalSince(lastAttempt) >= uploadInterval - 20 { flush() }
     }
 
     /// Wird bei jeder Messung aufgerufen; speichert höchstens einen Wert pro Minute.
@@ -158,17 +203,20 @@ final class CloudUploader: ObservableObject {
         if queue.count > Self.maxQueue { queue.removeFirst(queue.count - Self.maxQueue) }
         pending = queue.count
         persist()
-        flush()
+        flushIfDue()
     }
 
     /// Schickt die gesammelten Werte (in Paketen) an den Server.
     func flush() {
         guard isConfigured, !inFlight, !queue.isEmpty else { return }
         inFlight = true
+        lastAttempt = Date()
+        lastPlanned = uploadInterval
+        let planned = Int(uploadInterval)
         let batch = Array(queue.prefix(Self.batchSize))
         let lastT = batch.last?.t ?? 0
 
-        struct Device: Encodable { let id: String; let name: String; let model: String; let app: String; let push: String?; let br: String }
+        struct Device: Encodable { let id: String; let name: String; let model: String; let app: String; let push: String?; let br: String; let ui: Int }
         struct Body: Encodable { let key: String; let device: Device; let records: [Record]; let ev: [DiagLog.Event]; let stats: TempStats.Export }
         let events = DiagLog.shared.pending()
         let app = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
@@ -179,7 +227,8 @@ final class CloudUploader: ObservableObject {
                                                          device: Device(id: deviceID, name: effectiveName,
                                                                         model: PowerMeter.modelIdentifier, app: app,
                                                                         push: pushToken,
-                                                                        br: DiagLog.backgroundRefreshText),
+                                                                        br: DiagLog.backgroundRefreshText,
+                                                                        ui: planned),
                                                          records: batch, ev: events, stats: TempStats.shared.export()))
 
         endBackgroundTask()
@@ -198,7 +247,8 @@ final class CloudUploader: ObservableObject {
                     DiagLog.shared.markSent(events.count)
                     SharedStore.saveUploadConfig(.init(id: self.deviceID, name: self.effectiveName,
                                                        model: PowerMeter.modelIdentifier, app: app,
-                                                       key: self.key, lastUpload: Date()))
+                                                       key: self.key, lastUpload: Date(),
+                                                       uploadInterval: Double(planned)))
                     self.queue.removeAll { $0.t <= lastT }
                     self.pending = self.queue.count
                     self.lastSuccess = Date()
