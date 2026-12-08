@@ -80,10 +80,10 @@ final class TemperatureMonitor: ObservableObject {
 
     private static func isNight(_ d: Date = Date()) -> Bool { Calendar.current.component(.hour, from: d) < 6 }
 
-    /// Tatsächlicher Messtakt: im Vordergrund 2 s. Im Hintergrund das eingestellte Intervall,
+    /// Tatsächlicher Messtakt: im Vordergrund 5 s. Im Hintergrund das eingestellte Intervall,
     /// bei gesperrtem Bildschirm ×2, nachts (0–6 Uhr) ×10; im Stromsparmodus mindestens 2 Min.
     private var interval: TimeInterval {
-        if isForeground { return 2 }
+        if isForeground { return 5 }
         let factor: Double = Self.isNight() ? 10 : (isLocked ? 2 : 1)
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         return max(backgroundInterval * factor, lowPower ? 120 : 0)
@@ -103,7 +103,7 @@ final class TemperatureMonitor: ObservableObject {
     }
 
     private init() {
-        // Beim Start im Hintergrund (z. B. von iOS nach Ortswechsel neu gestartet) nicht im 2-s-Takt messen
+        // Beim Start im Hintergrund (z. B. von iOS nach Ortswechsel neu gestartet) nicht im 5-s-Takt messen
         isForeground = UIApplication.shared.applicationState != .background
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [UpdateChecker.restartNoteID])
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [UpdateChecker.restartNoteID])
