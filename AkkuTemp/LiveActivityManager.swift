@@ -52,7 +52,7 @@ final class LiveActivityManager {
         refresh()
         if activity != nil { return }
         let state = Self.state(from: snapshot)
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(15 * 60))
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(45 * 60))
         activity = try Activity.request(attributes: TempActivityAttributes(startedAt: Date()),
                                         content: content,
                                         pushType: nil)
@@ -74,7 +74,7 @@ final class LiveActivityManager {
             guard tempChanged || chargingChanged || alarmChanged || old else { return }
         }
         lastPushed = state
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(15 * 60))
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(45 * 60))
         if let alert {
             // Klappt die Dynamic Island auf, spielt einen Ton und weckt den Sperrbildschirm
             let config = AlertConfiguration(title: "\(alert.title)", body: "\(alert.body)", sound: .default)
@@ -95,7 +95,7 @@ final class LiveActivityManager {
     func restart(with snapshot: TemperatureSnapshot) async throws {
         let old = Activity<TempActivityAttributes>.activities
         let state = Self.state(from: snapshot)
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(15 * 60))
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(45 * 60))
         let new = try Activity.request(attributes: TempActivityAttributes(startedAt: Date()),
                                        content: content,
                                        pushType: nil)

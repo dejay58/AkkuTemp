@@ -80,11 +80,15 @@ final class TemperatureMonitor: ObservableObject {
 
     private static func isNight(_ d: Date = Date()) -> Bool { Calendar.current.component(.hour, from: d) < 6 }
 
+    /// Messtakt nachts (0–6 Uhr) im Hintergrund
+    static let nightInterval: TimeInterval = 1800
+
     /// Tatsächlicher Messtakt: im Vordergrund 5 s. Im Hintergrund das eingestellte Intervall,
-    /// bei gesperrtem Bildschirm ×2, nachts (0–6 Uhr) ×10; im Stromsparmodus mindestens 2 Min.
+    /// bei gesperrtem Bildschirm ×2, nachts (0–6 Uhr) alle 30 Min.; im Stromsparmodus mindestens 2 Min.
     private var interval: TimeInterval {
         if isForeground { return 5 }
-        let factor: Double = Self.isNight() ? 10 : (isLocked ? 2 : 1)
+        if Self.isNight() { return Self.nightInterval }
+        let factor: Double = isLocked ? 2 : 1
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         return max(backgroundInterval * factor, lowPower ? 120 : 0)
     }
@@ -93,11 +97,11 @@ final class TemperatureMonitor: ObservableObject {
     var effectiveIntervalText: String {
         let wasFG = isForeground
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        let factor: Double = Self.isNight() ? 10 : (isLocked && !wasFG ? 2 : 1)
-        let v = max(backgroundInterval * factor, lowPower ? 120 : 0)
+        let factor: Double = isLocked && !wasFG ? 2 : 1
+        let v = Self.isNight() ? Self.nightInterval : max(backgroundInterval * factor, lowPower ? 120 : 0)
         let t = v < 60 ? "\(Int(v)) Sek." : (v.truncatingRemainder(dividingBy: 60) == 0 ? "\(Int(v / 60)) Min." : String(format: "%.1f Min.", v / 60))
         var why: [String] = []
-        if Self.isNight() { why.append("Nacht ÷10") } else if isLocked && !wasFG { why.append("gesperrt ÷2") }
+        if Self.isNight() { why.append("Nacht") } else if isLocked && !wasFG { why.append("gesperrt ÷2") }
         if lowPower && v == 120 { why.append("Stromsparmodus") }
         return "alle \(t)" + (why.isEmpty ? "" : " · " + why.joined(separator: " · "))
     }
@@ -185,6 +189,7 @@ final class TemperatureMonitor: ObservableObject {
         guard isForeground || backgroundMode else { return }
         let interval = self.interval
         scheduledInterval = interval
+        CloudUploader.shared.measureInterval = interval
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }

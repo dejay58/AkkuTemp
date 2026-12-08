@@ -80,6 +80,13 @@ final class CloudUploader: ObservableObject {
     private var lastAttempt: Date = .distantPast
     private var lastPlanned: TimeInterval = 300
 
+    /// Aktueller Messtakt der App – gesendet wird höchstens bei einer Messung
+    var measureInterval: TimeInterval = 60 {
+        didSet { if measureInterval != oldValue { planChanged() } }
+    }
+    /// Abstand, den der Server-Wächter erwarten soll (Upload-Takt, mindestens Messtakt + Toleranz)
+    private var serverInterval: TimeInterval { max(uploadInterval, measureInterval * 1.25) }
+
     /// Geplanter Abstand zwischen zwei Uploads
     var uploadInterval: TimeInterval {
         if ProcessInfo.processInfo.isLowPowerModeEnabled { return 3600 }
@@ -140,7 +147,7 @@ final class CloudUploader: ObservableObject {
     /// Wird der Abstand länger (z. B. WLAN → Mobilfunk), einmal sofort senden,
     /// damit der Server-Wächter den neuen Takt kennt und keine Fehlalarme schickt.
     private func planChanged() {
-        let planned = uploadInterval
+        let planned = serverInterval
         if planned > lastPlanned, !queue.isEmpty { flush() }
         lastPlanned = planned
     }
@@ -211,8 +218,8 @@ final class CloudUploader: ObservableObject {
         guard isConfigured, !inFlight, !queue.isEmpty else { return }
         inFlight = true
         lastAttempt = Date()
-        lastPlanned = uploadInterval
-        let planned = Int(uploadInterval)
+        lastPlanned = serverInterval
+        let planned = Int(serverInterval)
         let batch = Array(queue.prefix(Self.batchSize))
         let lastT = batch.last?.t ?? 0
 
