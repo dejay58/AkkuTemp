@@ -17,9 +17,18 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
     private let fenceManager = CLLocationManager()
     private static let fenceID = "akkutemp.fence"
     static let fenceRadius: CLLocationDistance = 100
-    /// iOS-17-Hintergrundsitzung: hält die App ausdrücklich „in Benutzung“, auch wenn sie im
-    /// Hintergrund gestartet wurde (Kurzbefehl, Push, Ortswechsel).
+    /// iOS-17-Hintergrundsitzung – nur bei Standortfreigabe „Beim Verwenden“ nötig.
+    /// Sie blendet den blauen Standortpfeil in der Dynamic Island ein und verdrängt damit die
+    /// Temperaturanzeige; bei „Immer“ reichen Hintergrund-Standort + Live-Aktivität.
     private var bgSession: CLBackgroundActivitySession?
+    private var needsSession: Bool { manager.authorizationStatus == .authorizedWhenInUse }
+
+    /// Hintergrundsitzung beenden (blauer Pfeil verschwindet) – auch vor einem Update aufrufen,
+    /// sonst kann der Pfeil nach der Installation bis zum Neustart des iPhones hängen bleiben.
+    func endSession() {
+        bgSession?.invalidate()
+        bgSession = nil
+    }
     private var lastFenceLog: Date = .distantPast
     @Published private(set) var status: CLAuthorizationStatus = .notDetermined
     private(set) var isRunning = false
@@ -78,7 +87,7 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = false
         manager.startUpdatingLocation()
-        if bgSession == nil { bgSession = CLBackgroundActivitySession() }
+        if needsSession { if bgSession == nil { bgSession = CLBackgroundActivitySession() } } else { endSession() }
         // Falls iOS die App beendet (Speicher, Update): bei Ortswechsel (~500 m) oder Ankunft/Abfahrt
         // startet iOS sie automatisch im Hintergrund neu – nur mit Standortfreigabe „Immer“.
         if manager.authorizationStatus == .authorizedAlways {
@@ -92,8 +101,11 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
     /// Standortdienst neu anstoßen – z. B. nachdem ein Kurzbefehl lief oder die App eingefroren war.
     func reassert() {
         guard wanted, isAuthorized else { return }
-        bgSession?.invalidate()
-        bgSession = CLBackgroundActivitySession()
+        if needsSession {
+            if bgSession == nil { bgSession = CLBackgroundActivitySession() }
+        } else {
+            endSession()
+        }
         manager.allowsBackgroundLocationUpdates = true
         manager.pausesLocationUpdatesAutomatically = false
         manager.stopUpdatingLocation()
@@ -126,6 +138,7 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
 
     private func authorizationChanged(_ newStatus: CLAuthorizationStatus) {
         status = newStatus
+        if !needsSession { endSession() }
         if isAuthorized {
             begin()
         } else if isRunning {

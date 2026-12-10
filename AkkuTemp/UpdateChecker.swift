@@ -132,6 +132,7 @@ final class UpdateChecker: ObservableObject {
                 Self.scheduleRestartNote()
                 // Standort-Überwachung bewusst NICHT stoppen: so kann iOS die neue Version beim nächsten Ortswechsel selbst starten
                 BackgroundKeeper.shared.stop()
+                LocationKeeper.shared.endSession()
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 exit(0)
             }
