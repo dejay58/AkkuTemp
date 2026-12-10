@@ -136,10 +136,15 @@ platform :ios do
     profile_path = ENV["sigh_#{app_id}_adhoc_profile-path"]
     if profile_path && File.exist?(profile_path)
       decoded = sh("security cms -D -i \"#{profile_path}\"", log: false)
-      unless decoded.include?("aps-environment")
+      if !decoded.include?("aps-environment")
         UI.message("Profil ohne Push-Recht – erzeuge es neu")
         run_match.call(true)
+      elsif udids.any? { |u| !decoded.upcase.include?(u.upcase) }
+        UI.message("Profil enthält nicht alle Geräte – erzeuge es neu")
+        run_match.call(true)
       end
+      decoded = sh("security cms -D -i \"#{ENV["sigh_#{app_id}_adhoc_profile-path"]}\"", log: false)
+      UI.message("Profil enthält #{udids.count { |u| decoded.upcase.include?(u.upcase) }} von #{udids.size} Geräten")
     end
 
     # SHA-1 des Signierzertifikats aus dem temporären Schlüsselbund holen
