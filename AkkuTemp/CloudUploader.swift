@@ -99,6 +99,7 @@ final class CloudUploader: ObservableObject {
     }
 
     private var queue: [Record] = []
+    private var queueBlocked = false
     private var lastSample: Date = .distantPast
     private var inFlight = false
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
@@ -123,7 +124,9 @@ final class CloudUploader: ObservableObject {
     var isConfigured: Bool { !key.isEmpty && !key.hasPrefix("$(") }
 
     private init() {
-        if let data = try? Data(contentsOf: queueURL),
+        let file = SafeFile.read(queueURL)
+        queueBlocked = file.locked
+        if let data = file.data,
            let saved = try? JSONDecoder().decode([Record].self, from: data) {
             queue = saved
         }
@@ -279,6 +282,7 @@ final class CloudUploader: ObservableObject {
     }
 
     private func persist() {
+        guard !queueBlocked else { return }
         if let data = try? JSONEncoder().encode(queue) {
             try? data.write(to: queueURL, options: .atomic)
         }

@@ -55,6 +55,8 @@ final class TempStats: ObservableObject {
 
     @Published private(set) var revision = 0
     private var store: Store
+    /// Datei vorhanden, aber nicht lesbar (iPhone noch nie entsperrt) → nie überschreiben
+    private var blocked = false
     private var lastSave: Date = .distantPast
 
     private static var fileURL: URL {
@@ -64,7 +66,9 @@ final class TempStats: ObservableObject {
     }
 
     private init() {
-        if let data = try? Data(contentsOf: Self.fileURL),
+        let file = SafeFile.read(Self.fileURL)
+        blocked = file.locked
+        if let data = file.data,
            let s = try? JSONDecoder().decode(Store.self, from: data) {
             store = s
         } else {
@@ -192,7 +196,44 @@ final class TempStats: ObservableObject {
         return LifetimeAverage(value: measured.sum / measured.secs, includesFile: false, measuredSince: since)
     }
 
+    /// Daten vom Server ergänzen: Werte von VOR dem eigenen Beginn (nach Datenverlust) einrechnen
+    /// und die All-Time-Werte des Servers übernehmen, wo sie extremer sind.
+    func restore(rows: [(Date, [Field: Double])],
+                 records: [String: (min: Double, minDate: Date, max: Double, maxDate: Date)]) {
+        guard !blocked else { return }
+        let since = store.since
+        let older = rows.filter { $0.0 < since.addingTimeInterval(-60) }.sorted { $0.0 < $1.0 }
+        for (d, vals) in older {
+            for (f, v) in vals where v.isFinite && (-30...150).contains(v) { addValue(v, field: f, at: d) }
+        }
+        for k in store.buckets.keys { store.buckets[k]?.sort { $0.minute < $1.minute } }
+        // Ø: zeitgewichtet nur die älteren Werte nachtragen
+        var hours = store.hours ?? [:]
+        var prev: Date?
+        for (d, vals) in older {
+            guard let v = vals[.battery] else { continue }
+            if let p = prev {
+                let dt = min(max(d.timeIntervalSince(p), 0), Self.maxGap)
+                let h = Int(d.timeIntervalSince1970) / 3600 * 3600
+                var e = hours[h] ?? [0, 0]
+                e[0] += v * dt; e[1] += dt
+                hours[h] = e
+            }
+            prev = d
+        }
+        store.hours = hours
+        for (k, r) in records {
+            if store.records[k] == nil { store.records[k] = Range(r.min, r.minDate) }
+            store.records[k]!.add(r.min, r.minDate)
+            store.records[k]!.add(r.max, r.maxDate)
+        }
+        if let first = older.first?.0, first < store.since { store.since = first }
+        revision &+= 1
+        save()
+    }
+
     func save() {
+        guard !blocked else { return }
         if let data = try? JSONEncoder().encode(store) {
             try? data.write(to: Self.fileURL, options: .atomic)
         }

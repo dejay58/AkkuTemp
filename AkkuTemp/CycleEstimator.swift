@@ -31,6 +31,8 @@ final class CycleEstimator: ObservableObject {
     private var store: Store
     private var lastSave: Date = .distantPast
     private var dirty = false
+    /// Datei vorhanden, aber nicht lesbar (iPhone noch nie entsperrt) → nie überschreiben
+    private var blocked = false
 
     private static var fileURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -39,7 +41,9 @@ final class CycleEstimator: ObservableObject {
     }
 
     private init() {
-        if let data = try? Data(contentsOf: Self.fileURL),
+        let file = SafeFile.read(Self.fileURL)
+        blocked = file.locked
+        if let data = file.data,
            let s = try? JSONDecoder().decode(Store.self, from: data) {
             store = s
         } else {
@@ -65,6 +69,7 @@ final class CycleEstimator: ObservableObject {
     }
 
     func save(_ now: Date = Date()) {
+        guard !blocked else { return }
         // Nur die letzten 2 Jahre behalten
         let cutoff = Int(now.timeIntervalSince1970) - 730 * 86400
         store.hours = store.hours.filter { $0.key >= cutoff }
@@ -73,6 +78,25 @@ final class CycleEstimator: ObservableObject {
         }
         lastSave = now
         dirty = false
+    }
+
+    /// Nach Datenverlust: Zählung so ergänzen, dass sie wieder an den letzten vom Server bekannten
+    /// Wert anschließt. Nur, wenn die eigene Zählung erst nach dem Serverbeginn angefangen hat.
+    func restore(serverValue: Double, at t: Date, cycles: CycleInfo?, firstSeen: Date?) {
+        guard !blocked, let first = firstSeen, store.countingSince > first.addingTimeInterval(86400),
+              store.countingSince > t.addingTimeInterval(-3600),
+              let est = estimate(cycles: cycles) else { return }
+        let target = serverValue + dischargedPct(since: t) / 100
+        let missing = target - est.value
+        if missing > 0.05 {
+            let hour = (Int(t.timeIntervalSince1970) / 3600 - 1) * 3600
+            store.hours[hour, default: 0] += missing * 100
+        }
+        // Zählbeginn zurück auf den Stand der Analysedatei (bzw. ersten Serverwert) setzen
+        let anchor = cycles.flatMap { c in c.cycleCount == nil ? nil : (Self.fileDate(c) ?? c.importedAt) } ?? first
+        store.countingSince = min(store.countingSince, anchor, first)
+        revision += 1
+        save()
     }
 
     /// Entladene Prozentpunkte ab einem Zeitpunkt (die angebrochene Stunde wird anteilig gerechnet).

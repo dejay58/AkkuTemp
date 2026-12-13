@@ -10,6 +10,8 @@ struct AkkuTempApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // Nach einem Neustart vor dem ersten Entsperren sind die Daten verschlüsselt – nichts anfassen
+        if BootGuard.isBeforeFirstUnlock { exit(0) }
         // Mitteilungen (Alarm) auch anzeigen, während die App offen ist
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
     }

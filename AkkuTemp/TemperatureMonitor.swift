@@ -137,6 +137,11 @@ final class TemperatureMonitor: ObservableObject {
 
     /// Hintergrund-Modus: bevorzugt Standortdienst (erlaubt Live-Aktivitäts-Updates),
     /// stille Audiowiedergabe nur als Ersatz, solange kein Standort erlaubt ist.
+    /// Verlauf neu aus dem Speicher übernehmen (z. B. nach Ergänzung vom Server)
+    func reloadHistory() {
+        history = HistoryStore.shared.points
+    }
+
     private func applyBackgroundKeepers() {
         guard backgroundMode else {
             LocationKeeper.shared.stop()
@@ -166,6 +171,7 @@ final class TemperatureMonitor: ObservableObject {
             AlarmManager.shared.refreshNotificationSettings()
             isLocked = false
             CloudUploader.shared.flush()   // beim Öffnen sofort aktuelle Werte an die Website
+            ServerRestore.runIfNeeded()    // fehlende Daten (z. B. nach Neustart) vom Server holen
         case .background:
             isForeground = false
             CycleEstimator.shared.save()
