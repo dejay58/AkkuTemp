@@ -90,7 +90,7 @@ platform :ios do
       begin
         dev = Spaceship::ConnectAPI::Device.find_by_udid(u, include_disabled: false)
         if dev
-          dev.disable
+          Spaceship::ConnectAPI::Device.modify(u, enabled: false)
           UI.message("Gerät deaktiviert: #{u[0, 8]}…")
         else
           UI.message("Gerät bereits deaktiviert: #{u[0, 8]}…")
