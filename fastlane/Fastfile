@@ -84,6 +84,22 @@ platform :ios do
     udids.each_with_index { |u, i| devices["AkkuTemp Geraet #{i + 1}"] = u }
     register_devices(devices: devices, api_key: api_key, team_id: team_id, platform: "ios")
 
+    # --- Entfernte Geräte im Developer-Portal deaktivieren ----------------------
+    remove = ENV.fetch("REMOVE_UDIDS", "").split(/[\s,;]+/).map(&:strip).reject(&:empty?) - udids
+    remove.each do |u|
+      begin
+        dev = Spaceship::ConnectAPI::Device.find_by_udid(u, include_disabled: false)
+        if dev
+          dev.disable
+          UI.message("Gerät deaktiviert: #{u[0, 8]}…")
+        else
+          UI.message("Gerät bereits deaktiviert: #{u[0, 8]}…")
+        end
+      rescue => e
+        UI.important("Gerät #{u[0, 8]}… konnte nicht deaktiviert werden: #{e.message}")
+      end
+    end
+
     # --- App-IDs anlegen -----------------------------------------------------
     [app_id, widget_id].each do |bid|
       if Spaceship::ConnectAPI::BundleId.find(bid)
@@ -142,9 +158,13 @@ platform :ios do
       elsif udids.any? { |u| !decoded.upcase.include?(u.upcase) }
         UI.message("Profil enthält nicht alle Geräte – erzeuge es neu")
         run_match.call(true)
+      elsif remove.any? { |u| decoded.upcase.include?(u.upcase) }
+        UI.message("Profil enthält entfernte Geräte – erzeuge es neu")
+        run_match.call(true)
       end
       decoded = sh("security cms -D -i \"#{ENV["sigh_#{app_id}_adhoc_profile-path"]}\"", log: false)
       UI.message("Profil enthält #{udids.count { |u| decoded.upcase.include?(u.upcase) }} von #{udids.size} Geräten")
+      UI.message("Entfernte Geräte noch im Profil: #{remove.count { |u| decoded.upcase.include?(u.upcase) }}") unless remove.empty?
     end
 
     # SHA-1 des Signierzertifikats aus dem temporären Schlüsselbund holen

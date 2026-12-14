@@ -26,6 +26,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       DEVICE_UDIDS: ${{ secrets.DEVICE_UDIDS }}
+      REMOVE_UDIDS: ${{ secrets.REMOVE_UDIDS }}
       MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
       AKKUTEMP_INGEST_KEY: ${{ secrets.INGEST_KEY }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
