@@ -1,0 +1,191 @@
+import SwiftUI
+import CoreLocation
+import UserNotifications
+
+/// Einrichtung beim ersten Start (und später, falls etwas fehlt):
+/// Hintergrund-Modus, Standort „Immer“, Mitteilungen, Hintergrundaktualisierung.
+struct SetupView: View {
+    @EnvironmentObject private var monitor: TemperatureMonitor
+    @ObservedObject private var location = LocationKeeper.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var notifStatus: UNAuthorizationStatus = .notDetermined
+    @State private var bgRefresh = UIApplication.shared.backgroundRefreshStatus
+    @State private var askedAlways = false
+    let onClose: (_ later: Bool) -> Void
+
+    init(onClose: @escaping (_ later: Bool) -> Void) {
+        self.onClose = onClose
+    }
+
+    static var hasIsland: Bool {
+        // Modelle mit Dynamic Island: iPhone 14 Pro (iPhone15,2) und neuer, außer iPhone SE / 16e
+        let id = PowerMeter.modelIdentifier
+        guard id.hasPrefix("iPhone") else { return false }
+        let parts = id.dropFirst(6).split(separator: ",").compactMap { Int($0) }
+        guard parts.count == 2 else { return false }
+        let (major, minor) = (parts[0], parts[1])
+        if id == "iPhone17,5" { return false }          // iPhone 16e
+        if major == 15 { return (2...5).contains(minor) } // 14 Pro/Pro Max, 15/15 Plus
+        return major >= 16
+    }
+
+    private var locationOK: Bool { location.status == .authorizedAlways }
+    private var notifOK: Bool { notifStatus == .authorized || notifStatus == .provisional }
+    private var bgOK: Bool { bgRefresh == .available }
+    private var allOK: Bool { monitor.backgroundMode && locationOK && notifOK && bgOK }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Image(systemName: "thermometer.medium")
+                            .font(.system(size: 40, weight: .semibold))
+                            .foregroundStyle(.green)
+                        Text("Damit AkkuTemp durchgehend misst – auch wenn die App geschlossen ist –, braucht es diese Freigaben.")
+                            .font(.subheadline)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                // 1. Standort
+                Section {
+                    step(done: monitor.backgroundMode && locationOK,
+                         icon: "location.fill",
+                         title: "Standort: „Immer“",
+                         detail: locationDetail) {
+                        locationButton
+                    }
+                } footer: {
+                    Text("AkkuTemp ruft deinen Standort nicht ab, speichert ihn nicht und schickt ihn nirgendwohin. iOS lässt eine App aber nur dann dauerhaft im Hintergrund weiterlaufen, wenn sie den Standortdienst nutzt. Ohne „Immer“ hält iOS AkkuTemp nach kurzer Zeit an – dann gibt es Lücken im Verlauf und auf der Website, und der Temperatur-Alarm kommt nicht\(Self.hasIsland ? ", auch die Dynamic Island bleibt stehen" : "").")
+                }
+
+                // 2. Mitteilungen
+                Section {
+                    step(done: notifOK, icon: "bell.badge.fill", title: "Mitteilungen",
+                         detail: "Für den Temperatur-Alarm und den Hinweis, falls AkkuTemp einmal pausiert.") {
+                        if notifStatus == .notDetermined {
+                            Button("Erlauben") {
+                                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+                                    Task { @MainActor in refresh() }
+                                }
+                            }
+                        } else if !notifOK {
+                            settingsButton
+                        }
+                    }
+                }
+
+                // 3. Hintergrundaktualisierung
+                Section {
+                    step(done: bgOK, icon: "arrow.clockwise.circle.fill", title: "Hintergrundaktualisierung",
+                         detail: "Damit der Server AkkuTemp wieder anstoßen kann, falls iOS die App angehalten hat.") {
+                        if !bgOK { settingsButton }
+                    }
+                }
+
+                Section {
+                    Button {
+                        onClose(!allOK)
+                    } label: {
+                        Text(allOK ? "Fertig" : "Später")
+                            .frame(maxWidth: .infinity)
+                            .fontWeight(.semibold)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(allOK ? .green : .gray)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
+            }
+            .navigationTitle("Einrichtung")
+            .onAppear { refresh() }
+            .onChange(of: scenePhase) { _, p in if p == .active { refresh() } }
+            .onChange(of: location.status) { _, _ in refresh() }
+        }
+        .interactiveDismissDisabled()
+    }
+
+    private var locationDetail: String {
+        switch location.status {
+        case .authorizedAlways:
+            return location.precise ? "Erlaubt." : "Erlaubt. Tipp: „Genauer Standort“ einschalten, dann startet AkkuTemp auch nach kurzen Ortswechseln (100 m) neu."
+        case .authorizedWhenInUse:
+            return "Steht auf „Beim Verwenden“ – bitte auf „Immer“ ändern."
+        case .denied, .restricted:
+            return "Nicht erlaubt – bitte in den Einstellungen auf „Immer“ stellen."
+        default:
+            return "Tippe auf „Erlauben“ und wähle „Beim Verwenden der App erlauben“. Danach auf „Immer“ ändern."
+        }
+    }
+
+    @ViewBuilder private var locationButton: some View {
+        switch location.status {
+        case .notDetermined:
+            Button("Erlauben") {
+                monitor.backgroundMode = true   // startet den Standortdienst und damit die iOS-Abfrage
+                location.start()
+            }
+        case .authorizedWhenInUse:
+            if !askedAlways {
+                Button("Auf „Immer“ ändern") {
+                    askedAlways = true
+                    if !monitor.backgroundMode { monitor.backgroundMode = true }
+                    location.requestAlways()
+                }
+            } else {
+                settingsButton
+            }
+        case .authorizedAlways:
+            if !monitor.backgroundMode {
+                Button("Hintergrund-Modus einschalten") { monitor.backgroundMode = true }
+            } else if !location.precise {
+                settingsButton
+            }
+        default:
+            settingsButton
+        }
+    }
+
+    private var settingsButton: some View {
+        Button("Einstellungen öffnen") {
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        }
+    }
+
+    private func step<B: View>(done: Bool, icon: String, title: String, detail: String,
+                               @ViewBuilder button: () -> B) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).foregroundStyle(.blue).frame(width: 24)
+                Text(title).font(.headline)
+                Spacer()
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(done ? .green : .secondary)
+                    .font(.title3)
+            }
+            Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            if !done { button().buttonStyle(.bordered) }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func refresh() {
+        bgRefresh = UIApplication.shared.backgroundRefreshStatus
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            let st = s.authorizationStatus
+            Task { @MainActor in notifStatus = st }
+        }
+    }
+
+    /// Fehlt etwas? (für die automatische Anzeige beim Öffnen)
+    @MainActor
+    static func needsSetup(monitor: TemperatureMonitor) async -> Bool {
+        let s = await UNUserNotificationCenter.current().notificationSettings()
+        let notifOK = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
+        return !monitor.backgroundMode
+            || LocationKeeper.shared.status != .authorizedAlways
+            || !notifOK
+            || UIApplication.shared.backgroundRefreshStatus != .available
+    }
+}

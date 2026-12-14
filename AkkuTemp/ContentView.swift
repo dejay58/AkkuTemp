@@ -8,6 +8,8 @@ struct ContentView: View {
     @EnvironmentObject private var alarm: AlarmManager
     @EnvironmentObject private var updater: UpdateChecker
     @ObservedObject private var location = LocationKeeper.shared
+    @Environment(\.scenePhase) private var setupScenePhase
+    @State private var showSetup = false
     @ObservedObject private var fullCharge = FullChargeTracker.shared
     @ObservedObject private var uploader = CloudUploader.shared
     @ObservedObject private var cycleEstimator = CycleEstimator.shared
@@ -60,6 +62,16 @@ struct ContentView: View {
                 Text(monitor.lastError ?? "")
             }
         }
+        .fullScreenCover(isPresented: $showSetup) {
+            SetupView { later in
+                UserDefaults.standard.set(true, forKey: "setupSeen")
+                UserDefaults.standard.set(later ? Date().addingTimeInterval(24 * 3600) : Date.distantPast, forKey: "setupSnooze")
+                showSetup = false
+            }
+            .environmentObject(monitor)
+        }
+        .task { await checkSetup() }
+        .onChange(of: setupScenePhase) { _, p in if p == .active { Task { await checkSetup() } } }
         .alert("Neues Update verfügbar", isPresented: $updater.showPrompt) {
             Button("Jetzt installieren") { updater.install() }
             Button("Später", role: .cancel) {}
@@ -755,6 +767,19 @@ struct ContentView: View {
         }
         close(next: curZone)
         return segs
+    }
+
+    /// Einrichtung zeigen: beim ersten Start, und später, wenn etwas fehlt („Später“ = 24 Std. Ruhe)
+    private func checkSetup() async {
+        guard !showSetup else { return }
+        let needs = await SetupView.needsSetup(monitor: monitor)
+        let first = !UserDefaults.standard.bool(forKey: "setupSeen")
+        let snooze = UserDefaults.standard.object(forKey: "setupSnooze") as? Date ?? .distantPast
+        if !needs {
+            UserDefaults.standard.set(true, forKey: "setupSeen")
+        } else if first || Date() > snooze {
+            showSetup = true
+        }
     }
 
     private var historySection: some View {

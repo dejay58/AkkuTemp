@@ -30,6 +30,8 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
     }
     private var lastFenceLog: Date = .distantPast
     @Published private(set) var status: CLAuthorizationStatus = .notDetermined
+    /// „Genauer Standort“ erlaubt (für den 100-m-Bereich)
+    @Published private(set) var precise = true
     private(set) var isRunning = false
     private var wanted = false
 
@@ -41,6 +43,12 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
         manager.delegate = self
         fenceManager.delegate = self
         status = manager.authorizationStatus
+        precise = manager.accuracyAuthorization == .fullAccuracy
+    }
+
+    /// Nach „Beim Verwenden“: iOS fragt (einmalig) nach, ob auf „Immer“ umgestellt werden soll
+    func requestAlways() {
+        manager.requestAlwaysAuthorization()
     }
 
     var isAuthorized: Bool {
@@ -134,6 +142,7 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
 
     private func authorizationChanged(_ newStatus: CLAuthorizationStatus) {
         status = newStatus
+        precise = manager.accuracyAuthorization == .fullAccuracy
         if isAuthorized {
             begin()
         } else if isRunning {
