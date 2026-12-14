@@ -42,7 +42,7 @@ struct SetupView: View {
                         Image(systemName: "thermometer.medium")
                             .font(.system(size: 40, weight: .semibold))
                             .foregroundStyle(.green)
-                        Text("Damit AkkuTemp durchgehend misst – auch wenn die App geschlossen ist –, braucht es diese Freigaben.")
+                        Text("Damit AkkuTemp durchgehend misst – auch wenn du gerade etwas anderes machst oder das iPhone gesperrt ist –, braucht es diese Freigaben.")
                             .font(.subheadline)
                     }
                     .padding(.vertical, 4)
@@ -84,6 +84,23 @@ struct SetupView: View {
                             + (bgOK ? "" : "\nApps können das nicht selbst einschalten. So geht es:\n1. Einstellungen › AkkuTemp › „Hintergrundaktualisierung“ ein.\n2. Fehlt der Schalter oder ist er grau: Einstellungen › Allgemein › Hintergrundaktualisierung › „WLAN & Mobile Daten“.\n3. Stromsparmodus ausschalten – er stellt die Hintergrundaktualisierung ab.")) {
                         if !bgOK { settingsButton }
                     }
+                }
+
+                // 4. Wichtig: im Hintergrund offen lassen
+                Section {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.orange)
+                            .frame(width: 32)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("App im Hintergrund offen lassen").font(.headline)
+                            Text("AkkuTemp misst nur, solange die App im Hintergrund geöffnet ist. Schiebe sie im App-Umschalter (vom unteren Rand nach oben wischen und halten) nicht nach oben weg – sonst stoppt die Messung, bis du AkkuTemp wieder öffnest.\nNach einem Neustart des iPhones oder wenn der Akku leer war, AkkuTemp einmal öffnen – iOS startet Apps nicht von selbst.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
                 }
 
                 Section {
