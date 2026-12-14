@@ -29,7 +29,8 @@ final class TemperatureMonitor: ObservableObject {
     @Published var lastError: String?
 
     // MARK: Einstellungen
-    @Published var backgroundMode: Bool = UserDefaults.standard.bool(forKey: "backgroundMode") {
+    /// Hintergrund-Modus – bei neuer Installation automatisch an
+    @Published var backgroundMode: Bool = UserDefaults.standard.object(forKey: "backgroundMode") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(backgroundMode, forKey: "backgroundMode")
             applyBackgroundKeepers()
@@ -148,7 +149,8 @@ final class TemperatureMonitor: ObservableObject {
             BackgroundKeeper.shared.stop()
             return
         }
-        LocationKeeper.shared.start()
+        // Die iOS-Standortabfrage erst nach der Erklärung in der Einrichtung zeigen
+        LocationKeeper.shared.start(requestIfNeeded: UserDefaults.standard.bool(forKey: "setupSeen"))
         if LocationKeeper.shared.isAuthorized {
             BackgroundKeeper.shared.stop()
         } else {

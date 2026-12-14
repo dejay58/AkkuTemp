@@ -59,12 +59,12 @@ final class LocationKeeper: NSObject, ObservableObject, CLLocationManagerDelegat
         status == .denied || status == .restricted
     }
 
-    func start() {
+    func start(requestIfNeeded: Bool = true) {
         wanted = true
         status = manager.authorizationStatus
         switch status {
         case .notDetermined:
-            manager.requestAlwaysAuthorization()
+            if requestIfNeeded { manager.requestAlwaysAuthorization() }
         case .authorizedAlways, .authorizedWhenInUse:
             begin()
         default:

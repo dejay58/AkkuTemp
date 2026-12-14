@@ -63,7 +63,8 @@ struct SetupView: View {
                 // 2. Mitteilungen
                 Section {
                     step(done: notifOK, icon: "bell.badge.fill", title: "Mitteilungen",
-                         detail: "Für den Temperatur-Alarm und den Hinweis, falls AkkuTemp einmal pausiert.") {
+                         detail: "Für den Temperatur-Alarm und den Hinweis, falls AkkuTemp einmal pausiert."
+                            + (notifStatus == .denied ? "\nSo änderst du es: Einstellungen › AkkuTemp › Mitteilungen › „Mitteilungen erlauben“ ein." : "")) {
                         if notifStatus == .notDetermined {
                             Button("Erlauben") {
                                 UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
@@ -79,7 +80,8 @@ struct SetupView: View {
                 // 3. Hintergrundaktualisierung
                 Section {
                     step(done: bgOK, icon: "arrow.clockwise.circle.fill", title: "Hintergrundaktualisierung",
-                         detail: "Damit der Server AkkuTemp wieder anstoßen kann, falls iOS die App angehalten hat.") {
+                         detail: "Damit der Server AkkuTemp wieder anstoßen kann, falls iOS die App angehalten hat."
+                            + (bgOK ? "" : "\nApps können das nicht selbst einschalten. So geht es:\n1. Einstellungen › AkkuTemp › „Hintergrundaktualisierung“ ein.\n2. Fehlt der Schalter oder ist er grau: Einstellungen › Allgemein › Hintergrundaktualisierung › „WLAN & Mobile Daten“.\n3. Stromsparmodus ausschalten – er stellt die Hintergrundaktualisierung ab.")) {
                         if !bgOK { settingsButton }
                     }
                 }
@@ -99,7 +101,11 @@ struct SetupView: View {
                 }
             }
             .navigationTitle("Einrichtung")
-            .onAppear { refresh() }
+            .onAppear {
+                // Hintergrund-Modus der App automatisch einschalten (iOS fragt den Standort erst über „Erlauben“ ab)
+                if !monitor.backgroundMode { monitor.backgroundMode = true }
+                refresh()
+            }
             .onChange(of: scenePhase) { _, p in if p == .active { refresh() } }
             .onChange(of: location.status) { _, _ in refresh() }
         }
@@ -111,9 +117,9 @@ struct SetupView: View {
         case .authorizedAlways:
             return location.precise ? "Erlaubt." : "Erlaubt. Tipp: „Genauer Standort“ einschalten, dann startet AkkuTemp auch nach kurzen Ortswechseln (100 m) neu."
         case .authorizedWhenInUse:
-            return "Steht auf „Beim Verwenden“ – bitte auf „Immer“ ändern."
+            return "Steht auf „Beim Verwenden“ – bitte auf „Immer“ ändern.\nFalls keine Abfrage kommt: Einstellungen › AkkuTemp › Standort › „Immer“ und „Genauer Standort“ ein."
         case .denied, .restricted:
-            return "Nicht erlaubt – bitte in den Einstellungen auf „Immer“ stellen."
+            return "Nicht erlaubt.\nSo änderst du es: Einstellungen › AkkuTemp › Standort › „Immer“ und „Genauer Standort“ ein. Steht AkkuTemp dort nicht: Einstellungen › Datenschutz & Sicherheit › Ortungsdienste oben einschalten."
         default:
             return "Tippe auf „Erlauben“ und wähle „Beim Verwenden der App erlauben“. Danach auf „Immer“ ändern."
         }
