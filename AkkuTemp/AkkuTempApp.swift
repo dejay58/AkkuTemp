@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             let monitor = TemperatureMonitor.shared
             LocationKeeper.shared.reassert()
             monitor.tick()
+            if application.applicationState == .background { OpenReminder.pushWake() }
             CloudUploader.shared.flush()
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             completionHandler(.newData)

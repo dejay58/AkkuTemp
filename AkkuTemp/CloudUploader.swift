@@ -227,7 +227,7 @@ final class CloudUploader: ObservableObject {
         let batch = Array(queue.prefix(Self.batchSize))
         let lastT = batch.last?.t ?? 0
 
-        struct Device: Encodable { let id: String; let name: String; let model: String; let app: String; let push: String?; let br: String; let ui: Int }
+        struct Device: Encodable { let id: String; let name: String; let model: String; let app: String; let push: String?; let br: String; let ui: Int; let lim: Int }
         struct Body: Encodable { let key: String; let device: Device; let records: [Record]; let ev: [DiagLog.Event]; let stats: TempStats.Export }
         let events = DiagLog.shared.pending()
         let app = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
@@ -239,7 +239,8 @@ final class CloudUploader: ObservableObject {
                                                                         model: PowerMeter.modelIdentifier, app: app,
                                                                         push: pushToken,
                                                                         br: DiagLog.backgroundRefreshText,
-                                                                        ui: planned),
+                                                                        ui: planned,
+                                                                        lim: OpenReminder.limited ? 1 : 0),
                                                          records: batch, ev: events, stats: TempStats.shared.export()))
 
         endBackgroundTask()

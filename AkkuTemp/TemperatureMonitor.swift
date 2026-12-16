@@ -164,6 +164,7 @@ final class TemperatureMonitor: ObservableObject {
         switch phase {
         case .active:
             isForeground = true
+            OpenReminder.appOpened()
             LocationKeeper.shared.reassert()
             tick()
             reschedule()
