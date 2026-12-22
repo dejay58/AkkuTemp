@@ -37,6 +37,15 @@ final class TemperatureMonitor: ObservableObject {
             reschedule()
         }
     }
+    /// Wachhalten im Hintergrund über stille Audiowiedergabe statt Standort (kein blauer Pfeil,
+    /// kann nach einem Push auch selbst wieder starten). Optional, pro iPhone einstellbar.
+    @Published var keepAudio: Bool = UserDefaults.standard.bool(forKey: "keepAudio") {
+        didSet {
+            UserDefaults.standard.set(keepAudio, forKey: "keepAudio")
+            DiagLog.shared.log("Wachhalten über " + (keepAudio ? "stille Audiowiedergabe" : "Standort"))
+            applyBackgroundKeepers()
+        }
+    }
     @Published var autoLiveActivity: Bool = UserDefaults.standard.bool(forKey: "autoLiveActivity") {
         didSet { UserDefaults.standard.set(autoLiveActivity, forKey: "autoLiveActivity") }
     }
@@ -149,12 +158,27 @@ final class TemperatureMonitor: ObservableObject {
             BackgroundKeeper.shared.stop()
             return
         }
+        if keepAudio {
+            LocationKeeper.shared.stop()
+            BackgroundKeeper.shared.start()
+            return
+        }
         // Die iOS-Standortabfrage erst nach der Erklärung in der Einrichtung zeigen
         LocationKeeper.shared.start(requestIfNeeded: UserDefaults.standard.bool(forKey: "setupSeen"))
         if LocationKeeper.shared.isAuthorized {
             BackgroundKeeper.shared.stop()
         } else {
             BackgroundKeeper.shared.start()
+        }
+    }
+
+    /// Wachhalten neu anstoßen (nach Push, beim Öffnen, nach dem Einfrieren)
+    func ensureKeepAlive() {
+        guard backgroundMode else { return }
+        if keepAudio {
+            BackgroundKeeper.shared.ensureRunning()
+        } else {
+            LocationKeeper.shared.reassert()
         }
     }
 
@@ -165,7 +189,7 @@ final class TemperatureMonitor: ObservableObject {
         case .active:
             isForeground = true
             OpenReminder.appOpened()
-            LocationKeeper.shared.reassert()
+            ensureKeepAlive()
             tick()
             reschedule()
             if autoLiveActivity { ensureFreshLiveActivity(startIfMissing: true) }
@@ -221,7 +245,9 @@ final class TemperatureMonitor: ObservableObject {
         if let last = lastTickAt, !isForeground, backgroundMode,
            nowTick.timeIntervalSince(last) > max(180, scheduledInterval * 1.5 + 60) {
             DiagLog.shared.log("Messung fortgesetzt nach \(Int(nowTick.timeIntervalSince(last) / 60)) Min. Pause (App war eingefroren)")
-            LocationKeeper.shared.reassert()
+            ensureKeepAlive()
+        } else if backgroundMode, keepAudio {
+            BackgroundKeeper.shared.ensureRunning()   // z. B. nach einem Anruf, falls iOS kein „Ende“ meldet
         }
         lastTickAt = nowTick
         let device = UIDevice.current

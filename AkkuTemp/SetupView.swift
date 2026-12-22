@@ -29,7 +29,7 @@ struct SetupView: View {
         return major >= 16
     }
 
-    private var locationOK: Bool { location.status == .authorizedAlways }
+    private var locationOK: Bool { location.status == .authorizedAlways || monitor.keepAudio }
     private var notifOK: Bool { notifStatus == .authorized || notifStatus == .provisional }
     private var bgOK: Bool { bgRefresh == .available }
     private var allOK: Bool { monitor.backgroundMode && locationOK && notifOK && bgOK }
@@ -51,13 +51,13 @@ struct SetupView: View {
                 // 1. Standort
                 Section {
                     step(done: monitor.backgroundMode && locationOK,
-                         icon: "location.fill",
-                         title: "Standort: „Immer“",
+                         icon: monitor.keepAudio ? "speaker.wave.1.fill" : "location.fill",
+                         title: monitor.keepAudio ? "Wachhalten: stille Audiowiedergabe" : "Standort: „Immer“",
                          detail: locationDetail) {
                         locationButton
                     }
                 } footer: {
-                    Text("AkkuTemp ruft deinen Standort nicht ab, speichert ihn nicht und schickt ihn nirgendwohin. iOS lässt eine App aber nur dann dauerhaft im Hintergrund weiterlaufen, wenn sie den Standortdienst nutzt. Ohne „Immer“ hält iOS AkkuTemp nach kurzer Zeit an – dann gibt es Lücken im Verlauf und auf der Website, und der Temperatur-Alarm kommt nicht\(Self.hasIsland ? ", auch die Dynamic Island bleibt stehen" : "").")
+                    Text("AkkuTemp ruft deinen Standort nicht ab, speichert ihn nicht und schickt ihn nirgendwohin. iOS lässt eine App aber nur dann dauerhaft im Hintergrund weiterlaufen, wenn sie den Standortdienst nutzt. Ohne „Immer“ hält iOS AkkuTemp nach kurzer Zeit an – dann gibt es Lücken im Verlauf und auf der Website, und der Temperatur-Alarm kommt nicht\(Self.hasIsland ? ", auch die Dynamic Island bleibt stehen" : "").\nOhne Standort und ohne blauen Pfeil: in AkkuTemp unter „Wachhalten über“ auf „Stille Audiowiedergabe“ stellen.")
                 }
 
                 // 2. Mitteilungen
@@ -130,6 +130,9 @@ struct SetupView: View {
     }
 
     private var locationDetail: String {
+        if monitor.keepAudio {
+            return "Nicht nötig – AkkuTemp bleibt über stille Audiowiedergabe wach (kein blauer Pfeil). Umstellen: Einstellungen in AkkuTemp › „Wachhalten über“."
+        }
         switch location.status {
         case .authorizedAlways:
             return location.precise ? "Erlaubt." : "Erlaubt. Tipp: „Genauer Standort“ einschalten, dann startet AkkuTemp auch nach kurzen Ortswechseln (100 m) neu."
@@ -143,6 +146,16 @@ struct SetupView: View {
     }
 
     @ViewBuilder private var locationButton: some View {
+        if monitor.keepAudio {
+            if !monitor.backgroundMode {
+                Button("Hintergrund-Modus einschalten") { monitor.backgroundMode = true }
+            }
+        } else {
+            locationButtonForStatus
+        }
+    }
+
+    @ViewBuilder private var locationButtonForStatus: some View {
         switch location.status {
         case .notDetermined:
             Button("Erlauben") {
@@ -207,7 +220,7 @@ struct SetupView: View {
         let s = await UNUserNotificationCenter.current().notificationSettings()
         let notifOK = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
         return !monitor.backgroundMode
-            || LocationKeeper.shared.status != .authorizedAlways
+            || (LocationKeeper.shared.status != .authorizedAlways && !monitor.keepAudio)
             || !notifOK
             || UIApplication.shared.backgroundRefreshStatus != .available
     }

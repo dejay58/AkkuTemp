@@ -654,6 +654,12 @@ struct ContentView: View {
                 Label("Hintergrund-Modus", systemImage: "moon.zzz.fill")
             }
             if monitor.backgroundMode {
+                Picker(selection: $monitor.keepAudio) {
+                    Text("Standort").tag(false)
+                    Text("Stille Audiowiedergabe").tag(true)
+                } label: {
+                    Label("Wachhalten über", systemImage: "bolt.horizontal.circle")
+                }
                 Picker(selection: $monitor.backgroundInterval) {
                     ForEach(TemperatureMonitor.intervalOptions) { option in Text(option.label).tag(option.value) }
                 } label: {
@@ -665,7 +671,12 @@ struct ContentView: View {
                     Label("Gerade im Hintergrund", systemImage: "gauge.with.dots.needle.33percent")
                 }
                 .font(.subheadline)
-                if location.isDenied {
+                if monitor.keepAudio {
+                    Label("Kein blauer Pfeil, startet nach einem Push selbst wieder · braucht etwas mehr Akku",
+                          systemImage: "speaker.wave.1")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else if location.isDenied {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     } label: {

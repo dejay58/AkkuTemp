@@ -35,6 +35,12 @@ final class BackgroundKeeper {
         })
     }
 
+    /// Läuft die Wiedergabe wirklich? Sonst neu starten (z. B. nach einem Push-Start oder Anruf).
+    func ensureRunning() {
+        if isRunning, let engine, engine.isRunning, player?.isPlaying == true { return }
+        restart()
+    }
+
     func start() {
         guard !isRunning else { return }
         do {
@@ -64,8 +70,9 @@ final class BackgroundKeeper {
             self.engine = engine
             self.player = player
             isRunning = true
+            DiagLog.shared.log("Stille Audiowiedergabe gestartet")
         } catch {
-            print("BackgroundKeeper start failed: \(error)")
+            DiagLog.shared.log("Stille Audiowiedergabe konnte nicht starten: \(error.localizedDescription)")
             stop()
         }
     }

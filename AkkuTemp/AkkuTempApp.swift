@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         DiagLog.shared.log("Stiller Push empfangen (\(application.applicationState == .background ? "Hintergrund" : "Vordergrund"))")
         Task { @MainActor in
             let monitor = TemperatureMonitor.shared
-            LocationKeeper.shared.reassert()
+            monitor.ensureKeepAlive()
             monitor.tick()
             if application.applicationState == .background { OpenReminder.pushWake() }
             CloudUploader.shared.flush()

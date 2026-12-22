@@ -11,7 +11,8 @@ enum OpenReminder {
     private static let lastKey = "openReminderLast"
 
     /// Läuft nur eingeschränkt (nur per Push geweckt) – geht auch an den Server (schnellere Pushes)
-    static var limited: Bool { !foregroundSinceLaunch }
+    /// Mit stiller Audiowiedergabe läuft sie auch nach einem Push-Start durchgehend weiter.
+    static var limited: Bool { !foregroundSinceLaunch && !BackgroundKeeper.shared.isRunning }
 
     /// Bei einem stillen Push im Hintergrund aufrufen
     static func pushWake() {
