@@ -14,11 +14,13 @@ struct AkkuTempApp: App {
         if BootGuard.isBeforeFirstUnlock { exit(0) }
         // Mitteilungen (Alarm) auch anzeigen, während die App offen ist
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
+        FindPhone.registerCategory()
     }
 
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .overlay { FindOverlay() }
                 .environmentObject(monitor)
                 .environmentObject(alarm)
                 .environmentObject(updater)
@@ -76,7 +78,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                      didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         DiagLog.shared.log("Stiller Push empfangen (\(application.applicationState == .background ? "Hintergrund" : "Vordergrund"))")
+        let isFind = (userInfo["akkutemp"] as? String) == "find"
         Task { @MainActor in
+            if isFind { FindPhone.shared.start() }
             let monitor = TemperatureMonitor.shared
             monitor.ensureKeepAlive()
             monitor.tick()

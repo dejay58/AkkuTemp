@@ -268,4 +268,18 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list, .sound])
     }
+
+    /// Mitteilung angetippt, „Gefunden“ gewählt oder weggewischt
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.notification.request.content.categoryIdentifier == FindPhone.category {
+            Task { @MainActor in
+                FindPhone.shared.stop("found")
+                completionHandler()
+            }
+        } else {
+            completionHandler()
+        }
+    }
 }

@@ -13,7 +13,7 @@ final class AlarmSound: NSObject, AVAudioPlayerDelegate {
 
     var isPlaying: Bool { player?.isPlaying ?? false }
 
-    /// - Parameter plays: wie oft der ca. 9 s lange Ton hintereinander gespielt wird
+    /// - Parameter plays: wie oft der ca. 9 s lange Ton hintereinander gespielt wird (0 = Dauerschleife)
     func play(plays: Int = 2) {
         guard let url = Bundle.main.url(forResource: "alarm", withExtension: "wav") else {
             lastError = "Alarmton fehlt im App-Paket"
@@ -26,7 +26,7 @@ final class AlarmSound: NSObject, AVAudioPlayerDelegate {
             try session.setActive(true)
             player?.stop()
             let p = try AVAudioPlayer(contentsOf: url)
-            p.numberOfLoops = max(0, plays - 1)
+            p.numberOfLoops = plays <= 0 ? -1 : plays - 1
             p.volume = 1.0
             p.delegate = self
             p.prepareToPlay()
