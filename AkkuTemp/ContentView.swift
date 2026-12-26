@@ -737,6 +737,18 @@ struct ContentView: View {
 
     struct ChartPt: Identifiable { let id: Int; let date: Date; let c: Double }
     struct ColorSegment: Identifiable { let id: Int; let color: Color; let points: [ChartPt] }
+    /// Datenlücke: gestrichelte Verbindung vom letzten Wert davor zum ersten danach
+    struct GapSegment: Identifiable { let id: Int; let from: ChartPt; let to: ChartPt }
+    struct ChartParts { var segments: [ColorSegment] = []; var gaps: [GapSegment] = []; var dots: [ChartPt] = [] }
+
+    /// Ab wann zwei Messpunkte als Lücke gelten: tagsüber 10 Min., nachts (0–6 Uhr, dort wird
+    /// planmäßig nur alle 30 Min. gemessen) 40 Min.
+    static func isGap(_ a: Date, _ b: Date) -> Bool {
+        let cal = Calendar.current
+        let h = cal.component(.hour, from: b), m = cal.component(.minute, from: b)
+        let night = h < 6 || (h == 6 && m < 35)
+        return b.timeIntervalSince(a) > (night ? 40 * 60 : 10 * 60)
+    }
 
     /// Grenzen wie bei Fmt.color: unter 15 kalt, 35 warm, 38 heiß, 42 sehr heiß
     private static let colorBounds: [Double] = [15, 35, 38, 42]
@@ -745,8 +757,9 @@ struct ContentView: View {
 
     /// Zerlegt den Verlauf in einfarbige Abschnitte; beim Überschreiten einer Grenze wird der
     /// Schnittpunkt eingefügt, damit die Linie ohne Lücke die Farbe wechselt.
-    static func colorSegments(_ pts: [HistoryPoint]) -> [ColorSegment] {
-        guard let first = pts.first else { return [] }
+    static func chartParts(_ pts: [HistoryPoint]) -> ChartParts {
+        var parts = ChartParts()
+        guard let first = pts.first else { return parts }
         var segs: [ColorSegment] = []
         var cur: [ChartPt] = []
         var n = 0
@@ -755,11 +768,21 @@ struct ContentView: View {
         func close(next zone: Int) {
             let sample: [Double] = [10, 25, 36, 40, 50]   // ein Wert je Farbbereich
             if cur.count >= 2 { segs.append(ColorSegment(id: segs.count, color: Fmt.color(sample[curZone]), points: cur)) }
+            else if cur.count == 1 { parts.dots.append(cur[0]) }   // einzelner Wert zwischen zwei Lücken
             cur = []; curZone = zone
         }
         push(first.date, first.batteryC)
         for (a, b) in zip(pts, pts.dropFirst()) {
             let zb = zone(b.batteryC)
+            if isGap(a.date, b.date) {
+                // Lücke: Kurve hier unterbrechen und gestrichelt verbinden
+                close(next: zb)
+                parts.gaps.append(GapSegment(id: parts.gaps.count,
+                                             from: ChartPt(id: -1, date: a.date, c: a.batteryC),
+                                             to: ChartPt(id: -2, date: b.date, c: b.batteryC)))
+                push(b.date, b.batteryC)
+                continue
+            }
             if zb != curZone {
                 // alle überschrittenen Grenzen der Reihe nach
                 let up = zb > curZone
@@ -777,7 +800,8 @@ struct ContentView: View {
             push(b.date, b.batteryC)
         }
         close(next: curZone)
-        return segs
+        parts.segments = segs
+        return parts
     }
 
     /// Einrichtung zeigen: beim ersten Start, und später, wenn etwas fehlt („Später“ = 24 Std. Ruhe)
@@ -829,16 +853,32 @@ struct ContentView: View {
                 .monospacedDigit()
                 .frame(height: 22)
 
+                let parts = Self.chartParts(pts)
                 Chart {
                     // Kurve in den Farben der Temperaturanzeige (an den Grenzen exakt umgefärbt)
-                    ForEach(Self.colorSegments(pts)) { seg in
+                    ForEach(parts.segments) { seg in
                         ForEach(seg.points) { p in
                             LineMark(x: .value("Zeit", p.date), y: .value("°C", p.c),
-                                     series: .value("Abschnitt", seg.id))
+                                     series: .value("Abschnitt", "s\(seg.id)"))
                                 .interpolationMethod(.linear)
                                 .foregroundStyle(seg.color)
                                 .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
                         }
+                    }
+                    // Datenlücken: gestrichelt
+                    ForEach(parts.gaps) { gap in
+                        ForEach([gap.from, gap.to], id: \.id) { p in
+                            LineMark(x: .value("Zeit", p.date), y: .value("°C", p.c),
+                                     series: .value("Abschnitt", "g\(gap.id)"))
+                                .interpolationMethod(.linear)
+                                .foregroundStyle(Color.gray.opacity(0.8))
+                                .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4]))
+                        }
+                    }
+                    ForEach(parts.dots) { p in
+                        PointMark(x: .value("Zeit", p.date), y: .value("°C", p.c))
+                            .foregroundStyle(Fmt.color(p.c))
+                            .symbolSize(14)
                     }
                     if let sel = selected {
                         RuleMark(x: .value("Auswahl", sel.date))
