@@ -19,6 +19,12 @@ enum ServerRestore {
     /// Beim Öffnen der App aufrufen – lädt höchstens alle 6 Std. und nur, wenn etwas fehlt.
     static func runIfNeeded(force: Bool = false) {
         guard CloudUploader.shared.isConfigured else { return }
+        var force = force
+        // 1.42: einmalig sofort nachladen (Daten nach Neuinstallation am Server zusammengeführt)
+        if !UserDefaults.standard.bool(forKey: "serverRestoreOnce142") {
+            UserDefaults.standard.set(true, forKey: "serverRestoreOnce142")
+            force = true
+        }
         let last = UserDefaults.standard.object(forKey: lastKey) as? Date ?? .distantPast
         guard force || Date().timeIntervalSince(last) > 6 * 3600 else { return }
         let statsYoung = TempStats.shared.since > Date().addingTimeInterval(-6 * 86400)

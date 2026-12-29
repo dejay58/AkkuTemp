@@ -42,10 +42,16 @@ final class CloudUploader: ObservableObject {
         return n.isEmpty ? Self.modelName : String(n.prefix(40))
     }
     /// Feste Kennung dieses iPhones für die Webseite
+    /// Liegt zusätzlich im Schlüsselbund – bleibt so auch nach Löschen und Neuinstallieren der App gleich.
     let deviceID: String = {
-        if let id = UserDefaults.standard.string(forKey: "deviceID") { return id }
-        let id = (UIDevice.current.identifierForVendor ?? UUID()).uuidString
+        if let id = DeviceIDKeychain.read() {
+            if UserDefaults.standard.string(forKey: "deviceID") != id { UserDefaults.standard.set(id, forKey: "deviceID") }
+            return id
+        }
+        let id = UserDefaults.standard.string(forKey: "deviceID")
+            ?? (UIDevice.current.identifierForVendor ?? UUID()).uuidString
         UserDefaults.standard.set(id, forKey: "deviceID")
+        DeviceIDKeychain.save(id)
         return id
     }()
 
