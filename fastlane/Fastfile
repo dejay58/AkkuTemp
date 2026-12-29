@@ -68,6 +68,38 @@ platform :ios do
     puts "::error::fastlane: #{text[0, 1500]}"
   end
 
+  desc "Verteilungs-Zertifikat (mit privatem Schlüssel) als .p12 exportieren – z. B. für andere Build-Dienste"
+  lane :export_cert do
+    team_id   = ENV.fetch("TEAM_ID")
+    app_id    = ENV.fetch("APP_ID")
+    widget_id = "#{app_id}.widget"
+    setup_ci
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_content: ENV.fetch("ASC_KEY_P8"),
+      in_house: false
+    )
+    match(
+      type: "adhoc",
+      app_identifier: [app_id, widget_id],
+      team_id: team_id,
+      api_key: api_key,
+      readonly: true,
+      storage_mode: "git",
+      git_url: "https://github.com/#{ENV.fetch('GITHUB_REPOSITORY')}.git",
+      git_branch: "certificates",
+      git_basic_authorization: Base64.strict_encode64("x-access-token:#{ENV.fetch('GITHUB_TOKEN')}"),
+      shallow_clone: true
+    )
+    out = File.join(ENV.fetch("GITHUB_WORKSPACE"), "export", "AkkuTemp-Distribution.p12")
+    FileUtils.mkdir_p(File.dirname(out))
+    keychain = File.expand_path("~/Library/Keychains/fastlane_tmp_keychain-db")
+    sh("security", "export", "-k", keychain, "-t", "identities", "-f", "pkcs12",
+       "-P", ENV.fetch("P12_EXPORT_PASSWORD"), "-o", out, log: false)
+    UI.success("Exportiert: #{File.basename(out)} (#{File.size(out)} Byte)")
+  end
+
   desc "Signierte Ad-hoc-IPA bauen"
   lane :adhoc do
     team_id   = ENV.fetch("TEAM_ID")

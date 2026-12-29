@@ -1,0 +1,44 @@
+name: Zertifikat exportieren (.p12)
+
+# Nur von Hand starten. Exportiert das Verteilungs-Zertifikat samt privatem Schlüssel,
+# geschützt mit dem Passwort aus dem Secret P12_EXPORT_PASSWORD. Der Download wird nach 1 Tag gelöscht.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      TEAM_ID: ${{ secrets.TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      P12_EXPORT_PASSWORD: ${{ secrets.P12_EXPORT_PASSWORD }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_HIDE_CHANGELOG: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bundle-ID festlegen
+        run: |
+          TEAM_LOWER=$(echo "$TEAM_ID" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')
+          APP_ID="${{ vars.APP_ID }}"
+          [ -n "$APP_ID" ] || APP_ID="com.akkutemp.t${TEAM_LOWER}"
+          echo "APP_ID=$APP_ID" >> "$GITHUB_ENV"
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+      - name: Exportieren
+        run: bundle exec fastlane ios export_cert
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AkkuTemp-Distribution-p12
+          path: export/AkkuTemp-Distribution.p12
+          retention-days: 1
+          if-no-files-found: error
