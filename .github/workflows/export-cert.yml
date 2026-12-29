@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   export:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 30
     env:
       TEAM_ID: ${{ secrets.TEAM_ID }}
