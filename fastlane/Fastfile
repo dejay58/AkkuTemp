@@ -77,6 +77,15 @@ platform :ios do
       in_house: false
     )
 
+    # --- Vorhandene Zertifikate auflisten (zur Diagnose) -----------------------
+    begin
+      Spaceship::ConnectAPI::Certificate.all.each do |c|
+        UI.message("Zertifikat #{c.id}: #{c.certificate_type} · #{c.display_name} · gültig bis #{c.expiration_date}")
+      end
+    rescue => e
+      UI.important("Zertifikate konnten nicht gelistet werden: #{e.message}")
+    end
+
     # --- Geräte registrieren -------------------------------------------------
     udids = ENV.fetch("DEVICE_UDIDS", "").split(/[\s,;]+/).map(&:strip).reject(&:empty?)
     UI.user_error!("Secret DEVICE_UDIDS ist leer – bitte die UDID deines iPhones eintragen.") if udids.empty?
