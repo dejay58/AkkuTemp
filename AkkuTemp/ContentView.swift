@@ -777,9 +777,11 @@ struct ContentView: View {
             if isGap(a.date, b.date) {
                 // Lücke: Kurve hier unterbrechen und gestrichelt verbinden
                 close(next: zb)
-                parts.gaps.append(GapSegment(id: parts.gaps.count,
-                                             from: ChartPt(id: -1, date: a.date, c: a.batteryC),
-                                             to: ChartPt(id: -2, date: b.date, c: b.batteryC)))
+                // Kennungen müssen im ganzen Diagramm eindeutig sein (Swift Charts stürzt sonst ab)
+                let g = parts.gaps.count
+                parts.gaps.append(GapSegment(id: g,
+                                             from: ChartPt(id: -(2 * g + 1), date: a.date, c: a.batteryC),
+                                             to: ChartPt(id: -(2 * g + 2), date: b.date, c: b.batteryC)))
                 push(b.date, b.batteryC)
                 continue
             }
