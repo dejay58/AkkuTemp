@@ -741,13 +741,29 @@ struct ContentView: View {
     struct GapSegment: Identifiable { let id: Int; let from: ChartPt; let to: ChartPt }
     struct ChartParts { var segments: [ColorSegment] = []; var gaps: [GapSegment] = []; var dots: [ChartPt] = [] }
 
-    /// Ab wann zwei Messpunkte als Lücke gelten: tagsüber 10 Min., nachts (0–6 Uhr, dort wird
-    /// planmäßig nur alle 30 Min. gemessen) 40 Min.
-    static func isGap(_ a: Date, _ b: Date) -> Bool {
+    /// Ab wann zwei Messpunkte als Lücke gelten: tagsüber 10 Min.
+    /// Nachts (Fenster 23:30–6:35, 0–6 Uhr wird planmäßig seltener gemessen) gibt es keine Lücke,
+    /// solange in dieser Nacht überhaupt Werte zwischen 0 und 6 Uhr da sind – nur eine ganz leere
+    /// Nacht wird gestrichelt.
+    static func isGap(_ a: Date, _ b: Date, nightsWithData: Set<Date>) -> Bool {
+        if b.timeIntervalSince(a) <= 10 * 60 { return false }
         let cal = Calendar.current
-        let h = cal.component(.hour, from: b), m = cal.component(.minute, from: b)
-        let night = h < 6 || (h == 6 && m < 35)
-        return b.timeIntervalSince(a) > (night ? 40 * 60 : 10 * 60)
+        // Nacht, zu der b gehört: ab 23:30 zählt schon die folgende Nacht
+        let startB = cal.startOfDay(for: b)
+        let night = b.timeIntervalSince(startB) >= 23.5 * 3600
+            ? (cal.date(byAdding: .day, value: 1, to: startB) ?? startB) : startB
+        let winStart = night.addingTimeInterval(-30 * 60)
+        let winEnd = night.addingTimeInterval(6 * 3600 + 35 * 60)
+        if a >= winStart && b <= winEnd && nightsWithData.contains(night) { return false }
+        return true
+    }
+
+    /// Nächte (Tagesbeginn), in denen zwischen 0 und 6 Uhr mindestens ein Wert gemessen wurde
+    static func nightsWithData(_ pts: [HistoryPoint]) -> Set<Date> {
+        let cal = Calendar.current
+        var s = Set<Date>()
+        for p in pts where cal.component(.hour, from: p.date) < 6 { s.insert(cal.startOfDay(for: p.date)) }
+        return s
     }
 
     /// Grenzen wie bei Fmt.color: unter 15 kalt, 35 warm, 38 heiß, 42 sehr heiß
@@ -771,10 +787,11 @@ struct ContentView: View {
             else if cur.count == 1 { parts.dots.append(cur[0]) }   // einzelner Wert zwischen zwei Lücken
             cur = []; curZone = zone
         }
+        let nights = nightsWithData(pts)
         push(first.date, first.batteryC)
         for (a, b) in zip(pts, pts.dropFirst()) {
             let zb = zone(b.batteryC)
-            if isGap(a.date, b.date) {
+            if isGap(a.date, b.date, nightsWithData: nights) {
                 // Lücke: Kurve hier unterbrechen und gestrichelt verbinden
                 close(next: zb)
                 // Kennungen müssen im ganzen Diagramm eindeutig sein (Swift Charts stürzt sonst ab)
